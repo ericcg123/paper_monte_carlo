@@ -1,0 +1,193 @@
+name: Base Case
+years: 10  # Number of years for detailed monthly modeling (120 months)
+cashflow_model: free_cashflow
+variables:
+  discount_rate:
+    kind: deterministic
+    value: 0.08  # Annual discount rate (8% per year)
+    
+  capex:
+    kind: stochastic
+    distribution: normal
+    params: {loc: 30000000, scale: 1000000}  # NOK (1M ± 100k NOK capital expenditure)
+    
+  fixed_opex:
+    kind: stochastic
+    distribution: normal
+    params: {loc: 2000000, scale: 200000}  # NOK per year (2M ± 200K NOK annual fixed operating costs)
+    
+  revenue_growth:
+    kind: stochastic
+    distribution: uniform
+    params: {low: 0.00, high: 0.00}  # Annual growth rate (1-5% per year)
+
+  # Upstream waste paper variables
+  upstream_price:
+    kind: deterministic
+    value: 400  # NOK per tonne (waste paper input cost - much lower than sorted output prices)
+    
+  upstream_volume:
+    kind: stochastic
+    distribution: normal
+    params: {loc: 25000, scale: 2000}  # tonnes per year (processing capacity)
+
+  # Paper sorting yields (as percentages of incoming volume)
+  deink_yield:
+    kind: stochastic
+    distribution: normal
+    params: {loc: 0.35, scale: 0.02}  # 35% ± 2% (low variability)
+
+  occ_yield:
+    kind: stochastic
+    distribution: normal
+    params: {loc: 0.40, scale: 0.02}  # 40% ± 2%
+
+  beverage_carton_yield:
+    kind: stochastic
+    distribution: normal
+    params: {loc: 0.15, scale: 0.01}  # 15% ± 1%
+
+  # Mix yield is calculated as residual: 1 - (deink + occ + beverage_carton)
+
+  # Downstream selling prices with two-level stochastic model (EUR per tonne)
+  # Two-level model: yearly cycle * monthly seasonal index
+  # 2020 data dropped (Covid outlier)
+  
+  deink_price:
+    kind: stochastic
+    composite: true
+    formula: "cycle * season_index"
+    components:
+      cycle:
+        kind: stochastic
+        distribution: lognormal
+        temporal: yearly
+        params:
+          mu: 4.894
+          sigma: 0.370
+      season_index:
+        kind: stochastic
+        distribution: beta_pert
+        temporal: true
+        schedule:
+          0:  {low: 0.493, mode: 0.962, high: 1.253}  # January
+          1:  {low: 0.580, mode: 0.892, high: 1.187}  # February
+          2:  {low: 0.723, mode: 0.860, high: 1.115}  # March
+          3:  {low: 0.752, mode: 0.960, high: 1.065}  # April
+          4:  {low: 0.811, mode: 1.007, high: 1.034}  # May
+          5:  {low: 0.951, mode: 1.010, high: 1.123}  # June
+          6:  {low: 0.936, mode: 1.019, high: 1.203}  # July
+          7:  {low: 0.916, mode: 1.049, high: 1.324}  # August
+          8:  {low: 0.912, mode: 1.119, high: 1.323}  # September
+          9:  {low: 0.863, mode: 1.106, high: 1.277}  # October
+          10: {low: 0.799, mode: 0.957, high: 1.258}  # November
+          11: {low: 0.729, mode: 0.897, high: 1.231}  # December
+
+  occ_price:
+    kind: stochastic
+    composite: true
+    formula: "cycle * season_index"
+    components:
+      cycle:
+        kind: stochastic
+        distribution: lognormal
+        temporal: yearly
+        params:
+          mu: 4.202
+          sigma: 0.578
+      season_index:
+        kind: stochastic
+        distribution: beta_pert
+        temporal: true
+        schedule:
+          0:  {low: 0.532, mode: 0.596, high: 1.696}  # January
+          1:  {low: 0.483, mode: 0.637, high: 1.918}  # February
+          2:  {low: 0.641, mode: 0.767, high: 1.605}  # March
+          3:  {low: 0.756, mode: 0.980, high: 1.386}  # April
+          4:  {low: 0.760, mode: 1.201, high: 1.464}  # May
+          5:  {low: 0.846, mode: 1.269, high: 1.458}  # June
+          6:  {low: 0.886, mode: 1.183, high: 1.417}  # July
+          7:  {low: 0.874, mode: 1.058, high: 1.448}  # August
+          8:  {low: 0.804, mode: 1.042, high: 1.296}  # September
+          9:  {low: 0.449, mode: 1.039, high: 1.261}  # October
+          10: {low: 0.099, mode: 0.872, high: 1.341}  # November
+          11: {low: 0.215, mode: 0.838, high: 1.347}  # December
+
+  beverage_carton_price:
+    kind: deterministic
+    value: 2500  # NOK per tonne (stable premium product, no seasonality)
+
+  mix_price:
+    kind: stochastic
+    composite: true
+    formula: "cycle * season_index"
+    components:
+      cycle:
+        kind: stochastic
+        distribution: lognormal
+        temporal: yearly
+        params:
+          mu: 3.624
+          sigma: 1.006
+      season_index:
+        kind: stochastic
+        distribution: beta_pert
+        temporal: true
+        schedule:
+          0:  {low: 0.413, mode: 0.823, high: 1.955}  # January
+          1:  {low: 0.404, mode: 0.828, high: 1.955}  # February
+          2:  {low: 0.424, mode: 0.877, high: 1.507}  # March
+          3:  {low: 0.471, mode: 1.027, high: 1.305}  # April
+          4:  {low: 0.567, mode: 1.283, high: 1.633}  # May
+          5:  {low: 0.796, mode: 1.303, high: 1.839}  # June
+          6:  {low: 0.907, mode: 1.149, high: 1.703}  # July
+          7:  {low: 0.918, mode: 1.108, high: 1.541}  # August
+          8:  {low: 0.789, mode: 1.107, high: 1.517}  # September
+          9:  {low: 0.464, mode: 1.050, high: 1.538}  # October
+          10: {low: 0.887, mode: 1.160, high: 2.481}  # November
+          11: {low: 0.855, mode: 0.988, high: 2.621}  # December
+
+  # Currency conversion
+  eur_nok_exchange_rate:
+    kind: stochastic
+    distribution: students_t
+    params: {df: 5, loc: 11.5, scale: 0.6}  # NOK per EUR (11.5 ± 0.6, heavy tails)
+
+  # Tax and depreciation parameters
+  depreciation_rate:
+    kind: deterministic
+    value: 0.20  # Annual depreciation rate (20% declining balance)
+    
+  tax_rate:
+    kind: deterministic
+    value: 0.22  # Corporate tax rate (22%)
+
+  # Capacity constraint parameters
+  sorting_capacity_tonnes_per_hour:
+    kind: stochastic
+    distribution: normal
+    params: {loc: 15.0, scale: 1.0}  # tonnes/hour (15 ± 1 tonnes/hour)
+      
+  working_days_per_year:
+    kind: stochastic
+    distribution: normal
+    params: {loc: 240, scale: 10}  # working days/year (240 ± 10 days)
+      
+  working_hours_per_day:
+    kind: stochastic
+    distribution: normal
+    params: {loc: 8.0, scale: 0.5}  # hours/day (8 ± 0.5 hours)
+
+  unforeseen_downtime_percentage:
+    kind: stochastic
+    distribution: triangular
+    params: {low: 0.02, mode: 0.05, high: 0.15}  # percentage (2% best case, 5% typical, 15% worst case)
+
+  # Terminal value parameters
+  asset_life_years:
+    kind: deterministic
+    value: 25  # Total asset life (years)
+      
+  terminal_growth_rate:
+    kind: deterministic
+    value: 0.00  # Annual growth rate for terminal period (0% = flat)
