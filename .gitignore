@@ -143,3 +143,6 @@ Thumbs.db
 *.log
 temp/
 tmp/
+
+# Old project structure (to be removed)
+notebooks/
