@@ -1,7 +1,9 @@
-# BIRBedrift Monorepo
-
 <div align="center">
-  <img src="https://github.com/birno/BIRBedrift/raw/dev/assets/bir-bedrift-header.jpg" alt="BIR BEDRIFT Waste Management Operations" width="800" style="border-radius: 10px; box-shadow: 0 4px 8px rgba(0,0,0,0.1);">
+
+# Monorepo for Bir Bedrift AS
+
+<img src="https://github.com/birno/BIRBedrift/raw/dev/assets/bir-bedrift-header.jpg" alt="BIR BEDRIFT Waste Management Operations" width="800" style="border-radius: 10px; box-shadow: 0 4px 8px rgba(0,0,0,0.1);">
+
 </div>
 
 A monorepo for ad hoc data science and simulation projects. Each project is independent and self-contained.
