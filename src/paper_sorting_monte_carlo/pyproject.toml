@@ -22,6 +22,7 @@ dependencies = [
     "notebook",
     "ipykernel",
     "ipywidgets",
+    "plotly>=6.3.0",
 ]
 
 [project.optional-dependencies]
