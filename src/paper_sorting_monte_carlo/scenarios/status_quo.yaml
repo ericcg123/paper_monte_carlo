@@ -1,4 +1,4 @@
-name: Base Case
+name: Status Quo
 years: 8  # Number of years for detailed monthly modeling (120 months)
 cashflow_model: free_cashflow
 variables:
@@ -21,31 +21,62 @@ variables:
     distribution: uniform
     params: {low: 0.00, high: 0.00}  
 
-  # Upstream waste paper variables
-  upstream_price:
-    kind: deterministic
-    value: 400  
-    
-  upstream_volume:
+  # Upstream suppliers - individual supplier volumes and pricing
+  # Supplier 1: Bir Ressurs (11,000 tonnes, mix_price - baling_cost)
+  bir_ressurs_volume:
     kind: stochastic
     distribution: normal
-    params: {loc: 19000, scale: 1000}  # tonnes per year (processing capacity)
+    params: {loc: 11000, scale: 550}  # tonnes/year (5% variation: 11000 * 0.05 = 550)
+  
+  bir_ressurs_price:
+    kind: deterministic
+    value: -1  # Placeholder - will be calculated as mix_price * eur_nok_exchange_rate - 350
+
+  # Supplier 2: Øyvar (1,050 tonnes, same pricing as Bir Ressurs)
+  oyvar_volume:
+    kind: stochastic
+    distribution: normal
+    params: {loc: 1050, scale: 52.5}  # tonnes/year (5% variation: 1050 * 0.05 = 52.5)
+  
+  oyvar_price:
+    kind: deterministic
+    value: -1  # Placeholder - will be calculated as mix_price * eur_nok_exchange_rate - 350
+
+  # Supplier 3: Bir Bedrift (1,100 tonnes, 200 NOK fixed)
+  bir_bedrift_volume:
+    kind: stochastic
+    distribution: normal
+    params: {loc: 1100, scale: 55}  # tonnes/year (5% variation: 1100 * 0.05 = 55)
+  
+  bir_bedrift_price:
+    kind: deterministic
+    value: 200  # NOK/tonne (fixed price)
+
+  # Supplier 4: Bir Voss Hardanger (600 tonnes, 200 NOK fixed)
+  bir_voss_hardanger_volume:
+    kind: stochastic
+    distribution: normal
+    params: {loc: 600, scale: 30}  # tonnes/year (5% variation: 600 * 0.05 = 30)
+  
+  bir_voss_hardanger_price:
+    kind: deterministic
+    value: 200  # NOK/tonne (fixed price)
 
   # Paper sorting yields (as percentages of incoming volume)
   deink_yield:
     kind: stochastic
     distribution: normal
-    params: {loc: 0.35, scale: 0.02}  # 35% ± 2% (low variability)
+    params: {loc: 0.34, scale: 0.02}  # 35% ± 2% (low variability)
 
   occ_yield:
     kind: stochastic
     distribution: normal
-    params: {loc: 0.10, scale: 0.02}  # 40% ± 2%
+    params: {loc: 0.11, scale: 0.02}  # 40% ± 2%
 
   beverage_carton_yield:
     kind: stochastic
     distribution: normal
-    params: {loc: 0.06, scale: 0.01}  # 15% ± 1%
+    params: {loc: 0.03, scale: 0.01}  # 15% ± 1%
 
   # Mix yield is calculated as residual: 1 - (deink + occ + beverage_carton)
 
@@ -124,11 +155,12 @@ variables:
     components:
       cycle:
         kind: stochastic
-        distribution: lognormal
+        distribution: beta_pert
         temporal: yearly
         params:
-          mu: 3.624
-          sigma: 1.006
+          low: 20.0    # Minimum mix price: 20 EUR/tonne
+          mode: 45.0   # Most likely price: 45 EUR/tonne  
+          high: 120.0  # Maximum price: 120 EUR/tonne
       season_index:
         kind: stochastic
         distribution: beta_pert
@@ -171,17 +203,17 @@ variables:
   working_days_per_year:
     kind: stochastic
     distribution: normal
-    params: {loc: 240, scale: 10}  # working days/year (240 ± 10 days)
+    params: {loc: 240, scale: 5}  # working days/year (240 ± 10 days)
       
   working_hours_per_day:
     kind: stochastic
     distribution: normal
-    params: {loc: 8.0, scale: 0.5}  # hours/day (8 ± 0.5 hours)
+    params: {loc: 12.0, scale: 0.5}  # hours/day (8 ± 0.5 hours)
 
   unforeseen_downtime_percentage:
     kind: stochastic
     distribution: triangular
-    params: {low: 0.04, mode: 0.1, high: 0.20}  # percentage (2% best case, 5% typical, 15% worst case)
+    params: {low: 0.04, mode: 0.15, high: 0.25}  # percentage (2% best case, 5% typical, 15% worst case)
 
   # Terminal value parameters
   asset_life_years:

@@ -8,10 +8,12 @@ This project models the financial performance of paper sorting facilities under 
 
 ## 🔧 Key Features
 
+- **Multi-Supplier Upstream Modeling**: Individual supplier volumes and pricing mechanisms
 - **Two-Level Stochastic Pricing**: Combines yearly market cycles with monthly seasonal patterns
 - **Hierarchical Cash Flow Modeling**: Three-tier architecture (Financial → Operational → Micro)
 - **Currency Risk Modeling**: EUR/NOK exchange rate fluctuations
-- **Comprehensive Analysis**: NPV, IRR, probability distributions, and income statements
+- **Supplier Risk Analysis**: Volume variability and pricing sensitivity by supplier
+- **Comprehensive Analysis**: NPV, IRR, probability distributions, and supplier breakdowns
 - **YAML Configuration**: Scenario-based inputs with Pydantic validation
 
 ## 🏗️ Architecture
@@ -30,8 +32,17 @@ This project models the financial performance of paper sorting facilities under 
 
 ## 📊 Business Model
 
+### **Upstream Supplier Network**
+- **Multiple Suppliers**: Individual volume and pricing modeling
+  - **Bir Ressurs**: 11,000 t/yr, dynamic pricing (mix_price - baling_cost)
+  - **Øyvar**: 1,050 t/yr, dynamic pricing (mix_price - baling_cost)  
+  - **Bir Bedrift**: 1,100 t/yr, fixed pricing (200 NOK/t)
+  - **Bir Voss Hardanger**: 600 t/yr, fixed pricing (200 NOK/t)
+- **Volume Variability**: 5% normal distribution for each supplier
+- **Pricing Mechanisms**: Support for deterministic, stochastic, and formula-based pricing
+
 ### **Input Processing**
-- Mixed waste paper: 300 NOK/tonne
+- Mixed waste paper from multiple suppliers (total ~13,750 tonnes/year)
 - Sorting into high-value fractions:
   - **De-ink**: 35% yield, EUR pricing (two-level stochastic)
   - **OCC**: 40% yield, EUR pricing (two-level stochastic)
@@ -39,7 +50,7 @@ This project models the financial performance of paper sorting facilities under 
   - **Mix**: 10% yield, EUR pricing (two-level stochastic)
 
 ### **Cost Structure**
-- Material costs: Upstream pricing
+- Material costs: Volume-weighted supplier pricing
 - Processing costs: Sorting (200 NOK/t) + Baling (350 NOK/t)
 - Fixed operational expenses
 - Corporate tax: 22% on EBIT with depreciation tax shield
@@ -156,6 +167,8 @@ scenario = Scenario(
 - Temporal variable analysis
 - Revenue and cost breakdowns
 - Free cash flow analysis
+- Supplier volume and price analysis
+- Volume vs capacity constraint plots
 
 ### **Scenario Comparison**
 - Base case vs optimistic vs pessimistic
@@ -188,6 +201,11 @@ pytest --cov=paper_sorting_sim
 1. Add to YAML scenario with proper unit documentation
 2. Update cash flow functions to use new variable
 3. No changes needed to Monte Carlo engine
+
+### **Adding New Suppliers**
+1. Add supplier volume and price variables to YAML scenario
+2. Update `calculate_total_upstream_volume()` and `calculate_weighted_upstream_price()` in `operational.py`
+3. Supplier analysis automatically appears in notebooks
 
 ### **Adding New Distributions**
 1. Add function in `sampling.py`
