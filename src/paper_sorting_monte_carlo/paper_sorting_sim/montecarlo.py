@@ -16,13 +16,26 @@ from .financials import npv, irr
 from .cashflows.financial import calculate_terminal_value
 from .cashflows import financial
 
-def run_monte_carlo(scenario: Scenario, n_iter: int = 1000, seed: Optional[int] = None) -> list[dict]:
+try:
+    # Try to import notebook version first (for Jupyter)
+    from tqdm.notebook import tqdm
+    TQDM_AVAILABLE = True
+except ImportError:
+    try:
+        # Fall back to regular tqdm (for terminal)
+        from tqdm import tqdm
+        TQDM_AVAILABLE = True
+    except ImportError:
+        TQDM_AVAILABLE = False
+
+def run_monte_carlo(scenario: Scenario, n_iter: int = 1000, seed: Optional[int] = None, show_progress: bool = True) -> list[dict]:
     """Run Monte Carlo simulation with monthly temporal price sampling.
 
     Args:
         scenario: The scenario definition with variables and cash flow model
         n_iter: Number of iterations to run
         seed: Optional random seed for reproducibility
+        show_progress: Whether to display progress bar with time estimation (default: True)
 
     Returns:
         List of dictionaries with NPV (NOK), IRR (annual rate), and input variables
@@ -32,6 +45,7 @@ def run_monte_carlo(scenario: Scenario, n_iter: int = 1000, seed: Optional[int] 
         - NPV in plain NOK (not thousands or millions)
         - IRR as annual rate (e.g., 0.15 = 15% per year)
         - Temporal variables (prices) sampled for each month
+        - Progress bar requires tqdm package (pip install tqdm)
     """
     if seed is not None:
         np.random.seed(seed)
@@ -39,12 +53,59 @@ def run_monte_carlo(scenario: Scenario, n_iter: int = 1000, seed: Optional[int] 
     total_periods = scenario.years * 12
     results = []
     
-    for _ in range(n_iter):
+    # Setup progress bar if available and requested
+    if show_progress and TQDM_AVAILABLE:
+        iterator = tqdm(range(n_iter), 
+                       desc=f"Running {scenario.name}", 
+                       unit="iteration",
+                       ncols=100,
+                       bar_format='{l_bar}{bar}| {n_fmt}/{total_fmt} [{elapsed}<{remaining}, {rate_fmt}]')
+    else:
+        iterator = range(n_iter)
+    
+    for _ in iterator:
         # Sample non-temporal variables once per iteration
         base_params = {}
+        
+        # Check if we have yield variables that should be sampled jointly with Dirichlet
+        yield_vars = ['deink_yield', 'occ_yield', 'beverage_carton_yield']
+        has_all_yields = all(var_name in scenario.variables for var_name in yield_vars)
+        
         for name, var in scenario.variables.items():
             if not var.temporal and not var.composite:
+                # Skip individual yield sampling if we're using Dirichlet
+                if has_all_yields and name in yield_vars:
+                    continue
                 base_params[name] = sample_variable(var)
+        
+        # Sample yields jointly using Dirichlet distribution if all yield variables are present
+        if has_all_yields:
+            from .sampling import sample_dirichlet_yields
+            
+            # Get mean values from the variable definitions
+            deink_var = scenario.variables['deink_yield']
+            occ_var = scenario.variables['occ_yield']
+            beverage_var = scenario.variables['beverage_carton_yield']
+            
+            # Extract means from the distribution parameters
+            deink_mean = deink_var.params.get('loc', 0.34)
+            occ_mean = occ_var.params.get('loc', 0.11)
+            beverage_mean = beverage_var.params.get('loc', 0.03)
+            
+            # Sample yields jointly (ensures they sum to 1.0)
+            deink_yield, occ_yield, beverage_yield, mix_yield = sample_dirichlet_yields(
+                deink_mean, occ_mean, beverage_mean, concentration=500.0
+            )
+            
+            # Store sampled yields in base_params
+            base_params['deink_yield'] = deink_yield
+            base_params['occ_yield'] = occ_yield
+            base_params['beverage_carton_yield'] = beverage_yield
+            # Note: mix_yield is calculated in operational.py, but we could store it for reference
+        
+        # Calculate supplier prices after sampling base variables
+        from .cashflows.operational import calculate_supplier_prices
+        base_params = calculate_supplier_prices(base_params)
         
         # Sample yearly cycles for composite variables at the start of each year
         yearly_cycles = {}
@@ -59,11 +120,14 @@ def run_monte_carlo(scenario: Scenario, n_iter: int = 1000, seed: Optional[int] 
         
         # Generate monthly cash flows with temporal price sampling
         cashflows_list = []
-        final_year_fcf_values = []  # Store final year FCF for terminal value calculation
+        revenue_list = []  # Store monthly revenues for time series analysis
+        opex_list = []     # Store monthly opex for time series analysis
+        terminal_fcf_values = []  # Store final years FCF for terminal value calculation
         
-        # Calculate the range for the final year of detailed modeling
-        final_year_start = (scenario.years - 1) * 12 + 1  # First month of final year
-        final_year_end = scenario.years * 12  # Last month of final year
+        # Calculate the range for terminal value averaging (last 2-3 years for stability)
+        terminal_lookback_years = min(3, scenario.years)  # Use 3 years or all available
+        terminal_start_period = (scenario.years - terminal_lookback_years) * 12 + 1  # First month of lookback period
+        terminal_end_period = scenario.years * 12  # Last month of simulation
         
         for period in range(total_periods):
             if period == 0:
@@ -89,19 +153,30 @@ def run_monte_carlo(scenario: Scenario, n_iter: int = 1000, seed: Optional[int] 
                             # Regular temporal variables (monthly)
                             period_params[name] = sample_variable(var, period-1)
                 
-                # Calculate cash flow for this period
-                cf = financial.free_cashflow(period_params, period)
-                cashflows_list.append(cf)
+                # Ensure supplier aggregation is calculated for this period
+                from .cashflows.operational import populate_upstream_aggregates, monthly_revenue, monthly_opex
+                period_params = populate_upstream_aggregates(period_params)
                 
-                # Collect final year FCF values for terminal value calculation
-                if final_year_start <= period <= final_year_end:
-                    final_year_fcf_values.append(cf)
+                # Calculate cash flow components for this period
+                revenue = monthly_revenue(period_params, period)
+                opex = monthly_opex(period_params, period)
+                cf = financial.free_cashflow(period_params, period)
+                
+                # Store all components
+                cashflows_list.append(cf)
+                revenue_list.append(revenue)
+                opex_list.append(opex)
+                
+                # Collect final years FCF values for terminal value calculation (multi-year average)
+                if terminal_start_period <= period <= terminal_end_period:
+                    terminal_fcf_values.append(cf)
         
-        # Calculate terminal value based on final year average FCF
-        if final_year_fcf_values:
-            final_year_avg_fcf = sum(final_year_fcf_values) / len(final_year_fcf_values)
-            terminal_value = calculate_terminal_value(final_year_avg_fcf, base_params, scenario.years)
+        # Calculate terminal value based on multi-year average FCF (reduces single-year volatility)
+        if terminal_fcf_values:
+            terminal_avg_fcf = sum(terminal_fcf_values) / len(terminal_fcf_values)
+            terminal_value = calculate_terminal_value(terminal_avg_fcf, base_params, scenario.years)
         else:
+            terminal_avg_fcf = 0.0
             terminal_value = 0.0
         
         # Calculate financial metrics including terminal value
@@ -109,18 +184,53 @@ def run_monte_carlo(scenario: Scenario, n_iter: int = 1000, seed: Optional[int] 
         detailed_npv = npv(monthly_discount_rate, cashflows_list)
         total_npv = detailed_npv + terminal_value
         
-        monthly_irr = irr(cashflows_list)
-        irr_val = (1 + monthly_irr) ** 12 - 1 if not np.isnan(monthly_irr) else np.nan
+        # Only calculate IRR if there's a meaningful investment (capex >= 100k NOK)
+        CAPEX_THRESHOLD = 100000  # 100k NOK minimum to calculate IRR
+        if base_params["capex"] >= CAPEX_THRESHOLD:
+            monthly_irr = irr(cashflows_list)
+            irr_val = (1 + monthly_irr) ** 12 - 1 if not np.isnan(monthly_irr) else np.nan
+        else:
+            # No meaningful investment, IRR is not applicable
+            irr_val = np.nan
         
-        # Store results with base parameters (temporal params vary by period)
-        results.append({
+        # Calculate final aggregated parameters for results
+        # Use the last period's parameters which have temporal variables sampled
+        from .cashflows.operational import calculate_supplier_prices, populate_upstream_aggregates
+        
+        # Sample temporal variables for the final period to get representative prices
+        final_period_params = base_params.copy()
+        current_year = (total_periods - 1) // 12
+        current_yearly_cycles = {}
+        
+        for name, var in scenario.variables.items():
+            if var.temporal or var.composite:
+                if var.composite:
+                    cycle_key = f"{name}_year_{current_year}"
+                    if cycle_key in yearly_cycles:
+                        current_yearly_cycles[name] = yearly_cycles[cycle_key]
+                    final_period_params[name] = sample_variable(var, total_periods-1, current_yearly_cycles)
+                else:
+                    final_period_params[name] = sample_variable(var, total_periods-1)
+        
+        # Now calculate supplier prices with temporal variables available
+        final_params = calculate_supplier_prices(final_period_params)
+        final_params = populate_upstream_aggregates(final_params)
+        
+        # Store results with base parameters and cash flow time series
+        result_dict = {
             "scenario": scenario.name,
             "npv": total_npv,  # NPV including terminal value
             "detailed_npv": detailed_npv,  # NPV of detailed period only
             "terminal_value": terminal_value,  # Terminal value component
-            "final_year_avg_fcf": final_year_avg_fcf if final_year_fcf_values else 0.0,
-            "irr": irr_val,
-            **base_params  # Only non-temporal variables in results
-        })
+            "terminal_avg_fcf": terminal_avg_fcf,  # Average FCF used for terminal value
+            "irr": irr_val,  # IRR (NaN if capex < threshold)
+            "capex": base_params["capex"],  # Store capex for reference
+            "monthly_cashflows": cashflows_list,  # Store monthly cash flows for time series analysis
+            "monthly_revenues": revenue_list,     # Store monthly revenues for time series analysis
+            "monthly_opex": opex_list,           # Store monthly opex for time series analysis
+            **final_params  # Include aggregated upstream values in results
+        }
+        
+        results.append(result_dict)
     
     return results

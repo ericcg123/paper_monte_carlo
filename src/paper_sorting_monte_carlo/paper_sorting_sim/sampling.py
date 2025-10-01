@@ -84,6 +84,57 @@ def lognormal(mu: float, sigma: float) -> float:
     """
     return np.random.lognormal(mu, sigma)
 
+def sample_dirichlet_yields(deink_mean: float, occ_mean: float, beverage_mean: float, 
+                           concentration: float = 500.0) -> tuple[float, float, float, float]:
+    """Sample paper sorting yields using Dirichlet distribution to ensure they sum to 1.0.
+    
+    The Dirichlet distribution ensures that all yields are positive and sum to exactly 1.0,
+    which is physically realistic (100% of input material is accounted for).
+    
+    Args:
+        deink_mean: Target mean for de-ink yield (e.g., 0.34 for 34%)
+        occ_mean: Target mean for OCC yield (e.g., 0.11 for 11%)
+        beverage_mean: Target mean for beverage carton yield (e.g., 0.03 for 3%)
+        concentration: Concentration parameter controlling variability (higher = less variable)
+                      Default 500.0 gives std ~0.01-0.02, similar to original normal distributions
+    
+    Returns:
+        Tuple of (deink_yield, occ_yield, beverage_yield, mix_yield) that sum to 1.0
+        
+    Note:
+        Mix yield is the residual: 1 - (deink + occ + beverage)
+        
+    Example:
+        With status quo parameters (0.34, 0.11, 0.03) and concentration=500:
+        - Mean yields: deink=34%, occ=11%, beverage=3%, mix=52%
+        - Std devs: ~0.01-0.02 for each yield (similar to original)
+    """
+    # Calculate mix mean as residual
+    mix_mean = 1.0 - deink_mean - occ_mean - beverage_mean
+    
+    # Ensure mix_mean is positive
+    if mix_mean < 0:
+        # If specified means sum to >1, normalize them down
+        total = deink_mean + occ_mean + beverage_mean
+        deink_mean = deink_mean / total * 0.95  # Use 95% to leave room for mix
+        occ_mean = occ_mean / total * 0.95
+        beverage_mean = beverage_mean / total * 0.95
+        mix_mean = 1.0 - deink_mean - occ_mean - beverage_mean
+    
+    # Convert means to Dirichlet alpha parameters
+    # alpha_i = mean_i * concentration
+    alphas = np.array([
+        deink_mean * concentration,
+        occ_mean * concentration,
+        beverage_mean * concentration,
+        mix_mean * concentration
+    ])
+    
+    # Sample from Dirichlet distribution
+    yields = np.random.dirichlet(alphas)
+    
+    return tuple(yields)  # Returns (deink, occ, beverage, mix)
+
 # Map distribution names to sampling functions
 DISTRIBUTIONS = {
     "normal": np.random.normal,

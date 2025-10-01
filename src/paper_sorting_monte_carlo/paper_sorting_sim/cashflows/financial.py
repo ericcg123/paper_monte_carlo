@@ -82,14 +82,15 @@ def free_cashflow(params: dict, period: int) -> float:
     return after_tax_operating_cf
 
 
-def calculate_terminal_value(year10_avg_fcf: float, params: dict, detailed_years: int) -> float:
+def calculate_terminal_value(terminal_avg_fcf: float, params: dict, detailed_years: int) -> float:
     """Calculate terminal value for remaining asset life beyond detailed modeling period.
     
-    Uses the average FCF from Year 10 as a proxy for cash flows in the terminal period
-    (Years 11-25), with optional growth factor applied.
+    Uses the average FCF from the final 2-3 years as a proxy for cash flows in the terminal
+    period, with optional growth factor applied. Multi-year averaging reduces sensitivity
+    to single-year volatility.
     
     Args:
-        year10_avg_fcf: Average monthly FCF from Year 10 (NOK/month)
+        terminal_avg_fcf: Average monthly FCF from final years (NOK/month)
         params: Dictionary with discount_rate, asset_life_years, and terminal_growth_rate
         detailed_years: Number of years in detailed modeling period (from scenario.years)
     
@@ -98,9 +99,12 @@ def calculate_terminal_value(year10_avg_fcf: float, params: dict, detailed_years
         
     Logic:
         1. Calculate remaining years beyond detailed modeling
-        2. Apply growth factor to Year 10 FCF for terminal period
+        2. Apply growth factor to terminal FCF for each future year
         3. Discount each year's cash flows back to present value
         4. Sum all terminal period cash flows
+        
+    Note:
+        If asset_life_years <= detailed_years, returns 0 (no terminal period)
     """
     # Extract parameters
     discount_rate = params["discount_rate"]  # Annual rate
@@ -119,16 +123,17 @@ def calculate_terminal_value(year10_avg_fcf: float, params: dict, detailed_years
     
     # Calculate terminal cash flows for each year in terminal period
     for terminal_year in range(terminal_years):
-        # Apply growth to Year 10 FCF
+        # Apply growth to terminal FCF
         annual_growth_factor = (1 + terminal_growth) ** (terminal_year + 1)
-        terminal_monthly_fcf = year10_avg_fcf * annual_growth_factor
+        terminal_monthly_fcf = terminal_avg_fcf * annual_growth_factor
         
         # Add 12 months of cash flows for this terminal year
         for month in range(12):
             # Calculate period from start of simulation
-            # Detailed period: 0-119 (months 0-119)
-            # Terminal period starts at month 120
-            period = (detailed_years * 12) + (terminal_year * 12) + month
+            # Detailed period: periods 0 through (detailed_years * 12)
+            # Terminal period starts at (detailed_years * 12) + 1
+            # Add +1 to ensure terminal period starts AFTER the last detailed period
+            period = (detailed_years * 12) + (terminal_year * 12) + month + 1
             
             # Discount factor from period 0
             discount_factor = (1 + monthly_discount_rate) ** (-period)

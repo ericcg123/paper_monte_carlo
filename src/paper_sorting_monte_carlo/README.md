@@ -8,10 +8,15 @@ This project models the financial performance of paper sorting facilities under 
 
 ## 🔧 Key Features
 
+- **Dynamic Multi-Supplier Modeling**: Automatically detects suppliers from scenario files (no code changes needed)
 - **Two-Level Stochastic Pricing**: Combines yearly market cycles with monthly seasonal patterns
+- **Physically Consistent Yields**: Dirichlet distribution ensures yields sum to exactly 100%
 - **Hierarchical Cash Flow Modeling**: Three-tier architecture (Financial → Operational → Micro)
 - **Currency Risk Modeling**: EUR/NOK exchange rate fluctuations
-- **Comprehensive Analysis**: NPV, IRR, probability distributions, and income statements
+- **Volume Trend Modeling**: Support for growing or declining volumes over time
+- **Robust Terminal Value**: Multi-year averaging reduces sensitivity to single-year volatility
+- **Smart IRR Calculation**: Only calculated for investment scenarios (capex ≥ 100k NOK)
+- **Comprehensive Analysis**: NPV, IRR, probability distributions, and supplier breakdowns
 - **YAML Configuration**: Scenario-based inputs with Pydantic validation
 
 ## 🏗️ Architecture
@@ -30,19 +35,40 @@ This project models the financial performance of paper sorting facilities under 
 
 ## 📊 Business Model
 
+### **Upstream Supplier Network**
+- **Dynamic Supplier Detection**: Automatically detects all suppliers from scenario YAML files
+  - Looks for variables ending in `_volume` and matching `_price`
+  - No code changes needed to add/remove suppliers between scenarios
+- **Flexible Supplier Count**: Different scenarios can have different numbers of suppliers
+  - **Status Quo Example**: 4 suppliers (~13,750 t/yr total)
+  - **New Facility Example**: 5 suppliers (adds IVAR for increased volume)
+- **Volume Variability**: Typically 5% normal distribution per supplier
+- **Pricing Mechanisms**: 
+  - **Dynamic pricing**: Based on market conditions (mix_price × exchange_rate - baling_cost)
+  - **Fixed pricing**: Deterministic contract prices (e.g., 200 NOK/t)
+  - **Note**: Negative prices possible (tipping fees during low market conditions)
+
 ### **Input Processing**
-- Mixed waste paper: 300 NOK/tonne
-- Sorting into high-value fractions:
-  - **De-ink**: 35% yield, EUR pricing (two-level stochastic)
-  - **OCC**: 40% yield, EUR pricing (two-level stochastic)
-  - **Beverage cartons**: 15% yield, NOK pricing (stable)
-  - **Mix**: 10% yield, EUR pricing (two-level stochastic)
+- Mixed waste paper from multiple suppliers (volume varies by scenario)
+- **Volume Trends**: Support for growing or declining volumes
+  - Parameter: `revenue_growth` (despite name, applies to volumes not prices)
+  - Example: -4% annual decline in status quo scenario
+  - Automatically affects both revenue and variable opex
+- Sorting into high-value fractions using **Dirichlet distribution** (ensures 100% total):
+  - **De-ink**: 34-43% yield (varies by facility), EUR pricing (two-level stochastic)
+  - **OCC**: 11% yield, EUR pricing (two-level stochastic)
+  - **Beverage cartons**: 3% yield, NOK pricing (stable)
+  - **Mix**: Residual (automatically calculated to reach 100%)
 
 ### **Cost Structure**
-- Material costs: Upstream pricing
-- Processing costs: Sorting (200 NOK/t) + Baling (350 NOK/t)
-- Fixed operational expenses
-- Corporate tax: 22% on EBIT with depreciation tax shield
+- **Material costs**: Volume-weighted supplier pricing (can be negative during low market conditions)
+- **Processing costs**: 
+  - Sorting: 200 NOK/t (applies to sorted volume only)
+  - Baling: 350 NOK/t (applies to all processed volume including overflow)
+- **Fixed operational expenses**: Scale-independent overhead
+- **Variable costs**: Automatically scale with volume trends
+- **Capacity constraints**: Overflow material bypasses sorting, sold directly as mix
+- **Corporate tax**: 22% on EBIT with depreciation tax shield (20% declining balance)
 
 ## 🚀 Quick Start
 
@@ -146,16 +172,20 @@ scenario = Scenario(
 ## 📈 Analysis Features
 
 ### **Financial Metrics**
-- NPV distribution with confidence intervals
-- IRR analysis and probability calculations
-- Payback time estimation
-- Income statement generation
+- **NPV distribution** with confidence intervals and terminal value breakdown
+- **IRR analysis**: Only calculated for investment scenarios (capex ≥ 100k NOK)
+  - Baseline operations (status quo) show "Not applicable" instead of misleading IRR
+- **Terminal value**: Multi-year average FCF (last 2-3 years) reduces volatility
+- **Payback time** estimation
+- **Income statement** generation with depreciation and tax shields
 
 ### **Visualizations**
 - Price distribution histograms
 - Temporal variable analysis
 - Revenue and cost breakdowns
 - Free cash flow analysis
+- Supplier volume and price analysis
+- Volume vs capacity constraint plots
 
 ### **Scenario Comparison**
 - Base case vs optimistic vs pessimistic
@@ -188,6 +218,11 @@ pytest --cov=paper_sorting_sim
 1. Add to YAML scenario with proper unit documentation
 2. Update cash flow functions to use new variable
 3. No changes needed to Monte Carlo engine
+
+### **Adding New Suppliers**
+1. Add supplier volume and price variables to YAML scenario
+2. Update `calculate_total_upstream_volume()` and `calculate_weighted_upstream_price()` in `operational.py`
+3. Supplier analysis automatically appears in notebooks
 
 ### **Adding New Distributions**
 1. Add function in `sampling.py`
