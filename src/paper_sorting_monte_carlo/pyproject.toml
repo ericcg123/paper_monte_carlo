@@ -23,6 +23,7 @@ dependencies = [
     "ipykernel",
     "ipywidgets",
     "plotly>=6.3.0",
+    "tqdm>=4.67.1",
 ]
 
 [project.optional-dependencies]

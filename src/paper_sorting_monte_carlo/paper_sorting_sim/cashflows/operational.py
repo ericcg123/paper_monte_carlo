@@ -7,7 +7,11 @@ functions and the top-level financial free cash flow.
 """
 
 def calculate_total_upstream_volume(params: dict) -> float:
-    """Calculate total upstream volume from all suppliers.
+    """Calculate total upstream volume from all suppliers dynamically.
+    
+    Automatically detects all supplier volume variables in params by looking for
+    keys ending in '_volume' (excluding the aggregated 'upstream_volume').
+    This allows scenarios to have different numbers of suppliers without code changes.
     
     Args:
         params: Dictionary containing individual supplier volume variables
@@ -15,13 +19,10 @@ def calculate_total_upstream_volume(params: dict) -> float:
     Returns:
         Total annual upstream volume in tonnes/year
     """
-    # List of supplier volume variables
+    # Dynamically find all supplier volume variables (any key ending in _volume except upstream_volume)
     supplier_volumes = [
-        "bir_ressurs_volume",
-        "oyvar_volume", 
-        "bir_bedrift_volume",
-        "bir_voss_hardanger_volume",
-        "regional_collectors_volume"
+        key for key in params.keys() 
+        if key.endswith('_volume') and key != 'upstream_volume'
     ]
     
     # Sum all supplier volumes, defaulting to 0 if variable doesn't exist
@@ -30,7 +31,13 @@ def calculate_total_upstream_volume(params: dict) -> float:
     return total_volume
 
 def calculate_weighted_upstream_price(params: dict) -> float:
-    """Calculate volume-weighted average upstream price from all suppliers.
+    """Calculate volume-weighted average upstream price from all suppliers dynamically.
+    
+    Automatically detects all supplier volume/price pairs in params. This allows
+    scenarios to have different suppliers without code changes.
+    
+    Note: Prices can be negative (tipping fees) when material disposal costs
+    exceed market value. This is realistic during low market conditions.
     
     Args:
         params: Dictionary containing supplier volume and price variables
@@ -40,14 +47,25 @@ def calculate_weighted_upstream_price(params: dict) -> float:
     """
     from .micro import baling_cost_per_tonne
     
-    # Supplier definitions: (volume_var, price_var, pricing_type)
-    suppliers = [
-        ("bir_ressurs_volume", "bir_ressurs_price", "dynamic"),  # mix_price - baling_cost
-        ("oyvar_volume", "oyvar_price", "dynamic"),  # mix_price - baling_cost  
-        ("bir_bedrift_volume", "bir_bedrift_price", "fixed"),  # 200 NOK
-        ("bir_voss_hardanger_volume", "bir_voss_hardanger_price", "fixed"),  # 200 NOK
-        ("regional_collectors_volume", "regional_collectors_price", "fixed")  # 350 NOK
+    # Dynamically find all supplier volume variables
+    supplier_volume_vars = [
+        key for key in params.keys() 
+        if key.endswith('_volume') and key != 'upstream_volume'
     ]
+    
+    # Build supplier list dynamically
+    suppliers = []
+    for volume_var in supplier_volume_vars:
+        # Get corresponding price variable
+        price_var = volume_var.replace('_volume', '_price')
+        
+        # Determine pricing type based on price value (placeholder -1 indicates dynamic)
+        if price_var in params and params.get(price_var, 0) <= 0:
+            pricing_type = "dynamic"
+        else:
+            pricing_type = "fixed"
+        
+        suppliers.append((volume_var, price_var, pricing_type))
     
     total_cost = 0.0
     total_volume = 0.0
@@ -145,20 +163,37 @@ def monthly_revenue(params: dict, period: int) -> float:
         
     Logic:
         1. Aggregate supplier data to get total upstream volume
-        2. Calculate monthly sorting capacity
-        3. Split incoming volume into sorted and overflow
-        4. Apply yields to sorted volume for high-value fractions
-        5. All overflow goes to mix (lowest value)
-        6. Calculate revenue from all fractions
+        2. Apply volume growth trend (e.g., declining volumes in status quo)
+        3. Calculate monthly sorting capacity
+        4. Split incoming volume into sorted and overflow
+        5. Apply yields to sorted volume for high-value fractions
+        6. All overflow goes to mix (lowest value)
+        7. Calculate revenue from all fractions
+        
+    Note on revenue_growth parameter:
+        Despite the name, this parameter models VOLUME GROWTH (more/less paper processed),
+        not price inflation. It applies a trend to the upstream volume over time:
+        volume_year_n = base_volume * (1 + revenue_growth)^n
+        
+        Example: revenue_growth = -0.04 means 4% annual volume decline (status quo scenario)
+        
+        Price changes are modeled separately through temporal price variables (deink_price, occ_price, mix_price).
     """
     # Note: upstream aggregates should already be populated by Monte Carlo engine
     # params = populate_upstream_aggregates(params)  # Commented out to avoid double-calculation
     
-    # Convert period to year for growth calculation
+    # Convert period to year for volume growth trend
     year = period // 12
     
+    # Base annual volume from suppliers
+    annual_volume_base = params["upstream_volume"]  # tonnes/year at year 0
+    
+    # Apply volume growth trend (can be positive growth or negative decline)
+    volume_growth_rate = params.get("revenue_growth", 0.0)
+    volume_growth_factor = (1 + volume_growth_rate) ** year
+    annual_volume = annual_volume_base * volume_growth_factor
+    
     # Monthly incoming volume
-    annual_volume = params["upstream_volume"]  # tonnes/year
     monthly_incoming = annual_volume / 12  # tonnes/month
     
     # Calculate sorting capacity and split volume
@@ -190,12 +225,10 @@ def monthly_revenue(params: dict, period: int) -> float:
     mix_revenue = total_mix_volume * (params["mix_price"] * exchange_rate)
     
     # Total revenue from all fractions
+    # Note: Volume growth is already applied above, so no need to apply it again here
     total_revenue = deink_revenue + occ_revenue + beverage_revenue + mix_revenue
     
-    # Apply annual growth
-    growth_factor = (1 + params["revenue_growth"]) ** year
-    
-    return total_revenue * growth_factor
+    return total_revenue
 
 def monthly_opex(params: dict, period: int) -> float:
     """Calculate total monthly operating expenses in NOK.
@@ -232,6 +265,9 @@ def monthly_variable_opex_detailed(params: dict, period: int) -> float:
     - Upstream material costs (applies to all incoming volume)
     - Sorting costs (applies to sorted volume only)
     - Baling costs (applies to all processed volume - sorted + overflow)
+    
+    Note: Variable opex scales with volume, so volume growth trends are automatically
+    reflected in opex calculations.
 
     Args:
         params: Dictionary with upstream parameters, volumes, and capacity constraints
@@ -242,8 +278,16 @@ def monthly_variable_opex_detailed(params: dict, period: int) -> float:
     """
     from .micro import sorting_cost_per_tonne, baling_cost_per_tonne
     
+    # Convert period to year for volume growth trend
+    year = period // 12
+    
+    # Apply volume growth trend to incoming volume (same as in revenue calculation)
+    volume_growth_rate = params.get("revenue_growth", 0.0)
+    volume_growth_factor = (1 + volume_growth_rate) ** year
+    annual_volume = params["upstream_volume"] * volume_growth_factor
+    
     # Monthly incoming volume (tonnes/month)
-    monthly_incoming = params["upstream_volume"] / 12
+    monthly_incoming = annual_volume / 12
     
     # Material costs: Upstream waste paper cost (applies to all incoming volume)
     upstream_material_cost = params["upstream_price"] * monthly_incoming

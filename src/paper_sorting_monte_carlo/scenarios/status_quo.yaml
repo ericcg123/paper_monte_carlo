@@ -208,7 +208,7 @@ variables:
   working_hours_per_day:
     kind: stochastic
     distribution: normal
-    params: {loc: 12.0, scale: 0.5}  # hours/day (8 ± 0.5 hours)
+    params: {loc: 8.0, scale: 0.5}  # hours/day (8 ± 0.5 hours)
 
   unforeseen_downtime_percentage:
     kind: stochastic

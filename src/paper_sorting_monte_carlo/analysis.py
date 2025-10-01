@@ -74,27 +74,45 @@ def analyze_financial_metrics(df):
     
     # IRR Analysis
     irr_valid = df['irr'].dropna()
-    if len(irr_valid) > 0:
+    
+    # Check if this is a low-capex scenario (baseline operations, not investment analysis)
+    mean_capex = df['capex'].mean() if 'capex' in df.columns else 0
+    is_baseline_scenario = mean_capex < 100000  # Threshold: 100k NOK
+    
+    if is_baseline_scenario or len(irr_valid) == 0:
+        print(f"\nIRR Analysis: Not applicable")
+        if is_baseline_scenario:
+            print(f"  (Baseline operations scenario - mean capex: {mean_capex:,.0f} NOK)")
+        else:
+            print(f"  (No valid IRR calculations found)")
+    elif len(irr_valid) / len(df) < 0.5:
+        # Less than 50% valid IRRs - something may be wrong
+        print(f"\nIRR Analysis: Limited validity")
+        print(f"  Valid calculations:  {len(irr_valid):>10}/{len(df)} ({len(irr_valid)/len(df):.1%})")
+        print(f"  (Warning: Less than 50% of iterations have valid IRR)")
+    else:
         irr_mean = irr_valid.mean()
+        irr_median = irr_valid.median()  # Use median for more robust central tendency
         irr_std = irr_valid.std()
         irr_p25 = irr_valid.quantile(0.25)
         irr_p75 = irr_valid.quantile(0.75)
         irr_above_8_prob = (irr_valid > 0.08).mean()
         
         print(f"\nIRR Analysis:")
+        print(f"  Median:              {irr_median:>15.1%}")
         print(f"  Mean:                {irr_mean:>15.1%}")
         print(f"  Std Dev:             {irr_std:>15.1%}")
         print(f"  25th percentile:     {irr_p25:>15.1%}")
         print(f"  75th percentile:     {irr_p75:>15.1%}")
         print(f"  Probability IRR > 8%:{irr_above_8_prob:>15.1%}")
         print(f"  Valid calculations:  {len(irr_valid):>10}/{len(df)} ({len(irr_valid)/len(df):.1%})")
-    else:
-        print(f"\nIRR Analysis: No valid IRR calculations found")
     
     return {
         'npv_mean': npv_mean, 'npv_std': npv_std, 'npv_positive_prob': npv_positive_prob,
-        'irr_mean': irr_mean if len(irr_valid) > 0 else None,
-        'irr_valid': irr_valid if len(irr_valid) > 0 else None
+        'irr_mean': irr_mean if len(irr_valid) > 0 and not is_baseline_scenario else None,
+        'irr_median': irr_median if len(irr_valid) > 0 and not is_baseline_scenario else None,
+        'irr_valid': irr_valid if len(irr_valid) > 0 and not is_baseline_scenario else None,
+        'is_baseline_scenario': is_baseline_scenario
     }
 
 
@@ -371,7 +389,7 @@ def analyze_input_distributions(df):
     print_section("INPUT VARIABLE DISTRIBUTIONS")
     
     # Exclude output variables and focus on inputs
-    exclude_cols = ['scenario', 'npv', 'detailed_npv', 'terminal_value', 'final_year_avg_fcf', 'irr', 
+    exclude_cols = ['scenario', 'npv', 'detailed_npv', 'terminal_value', 'terminal_avg_fcf', 'irr', 
                    'monthly_cashflows', 'monthly_revenues', 'monthly_opex']
     input_cols = []
     for col in df.columns:
