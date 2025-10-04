@@ -1,15 +1,18 @@
-name: Base Case
-years: 10  # Number of years for detailed monthly modeling (120 months)
+name: New Facility - Increased Volume
+years: 10  # Number of years for detailed monthly modeling
 cashflow_model: free_cashflow
 variables:
+  # =============================================================================
+  # FINANCIAL PARAMETERS
+  # =============================================================================
   discount_rate:
     kind: deterministic
-    value: 0.08  # Annual discount rate (8% per year)
+    value: 0.08  # Annual discount rate
     
   capex:
     kind: stochastic
     distribution: normal
-    params: {loc: 30000000, scale: 1000000}  # NOK (1M ± 100k NOK capital expenditure)
+    params: {loc: 30000000, scale: 1000000}  # NOK
     
   fixed_opex:
     kind: stochastic
@@ -19,81 +22,85 @@ variables:
   revenue_growth:
     kind: stochastic
     distribution: uniform
-    params: {low: 0.00, high: 0.00}  # Annual growth rate (1-5% per year)
+    params: {low: 0.00, high: 0.00}  # Annual growth rate
 
-
-  
-  # Supplier 1: Bir Ressurs (11,000 tonnes, mix_price - baling_cost)
+  # =============================================================================
+  # UPSTREAM SUPPLIERS - VOLUMES AND PRICING
+  # =============================================================================
+  # Supplier 1: Bir Ressurs (dynamic pricing based on market conditions)
   bir_ressurs_volume:
     kind: stochastic
     distribution: normal
-    params: {loc: 11000, scale: 550}  # tonnes/year (5% variation: 11000 * 0.05 = 550)
+    params: {loc: 11000, scale: 550}  # tonnes/year
   
   bir_ressurs_price:
     kind: deterministic
-    value: -1  # Placeholder - will be calculated as mix_price * eur_nok_exchange_rate - 350
+    value: -1  # Calculated as mix_price * eur_nok_exchange_rate - 350
 
-  # Supplier 2: Øyvar (1,050 tonnes, same pricing as Bir Ressurs)
+  # Supplier 2: Øyvar (same pricing as Bir Ressurs)
   oyvar_volume:
     kind: stochastic
     distribution: normal
-    params: {loc: 1050, scale: 52.5}  # tonnes/year (5% variation: 1050 * 0.05 = 52.5)
+    params: {loc: 1050, scale: 52.5}  # tonnes/year
   
   oyvar_price:
     kind: deterministic
-    value: -1  # Placeholder - will be calculated as mix_price * eur_nok_exchange_rate - 350
+    value: -1  # Calculated as mix_price * eur_nok_exchange_rate - 350
 
-  # Supplier 3: Bir Bedrift (1,100 tonnes, 200 NOK fixed)
+  # Supplier 3: Bir Bedrift (fixed pricing)
   bir_bedrift_volume:
     kind: stochastic
     distribution: normal
-    params: {loc: 1100, scale: 55}  # tonnes/year (5% variation: 1100 * 0.05 = 55)
+    params: {loc: 1100, scale: 55}  # tonnes/year
   
   bir_bedrift_price:
     kind: deterministic
-    value: 200  # NOK/tonne (fixed price)
+    value: 200  # NOK/tonne
 
-  # Supplier 4: Bir Voss Hardanger (600 tonnes, 200 NOK fixed)
+  # Supplier 4: Bir Voss Hardanger (fixed pricing)
   bir_voss_hardanger_volume:
     kind: stochastic
     distribution: normal
-    params: {loc: 600, scale: 30}  # tonnes/year (5% variation: 600 * 0.05 = 30)
+    params: {loc: 600, scale: 30}  # tonnes/year
   
   bir_voss_hardanger_price:
     kind: deterministic
-    value: 200  # NOK/tonne (fixed price)
+    value: 200  # NOK/tonne
 
-  # Supplier 5: IVAR (16,000 tonnes, mix_price - baling_cost)
+  # Supplier 5: IVAR (dynamic pricing based on market conditions)
   ivar_volume:
     kind: stochastic
     distribution: normal
-    params: {loc: 16000, scale: 550}  # tonnes/year (5% variation: 11000 * 0.05 = 550)
+    params: {loc: 16000, scale: 800}  # tonnes/year
   
   ivar_price:
     kind: deterministic
-    value: -1  # Placeholder - will be calculated as mix_price * eur_nok_exchange_rate - 350
+    value: -1  # Calculated as mix_price * eur_nok_exchange_rate - 350
 
-  # Paper sorting yields (as percentages of incoming volume)
+  # =============================================================================
+  # PROCESSING YIELDS
+  # =============================================================================
   deink_yield:
     kind: stochastic
     distribution: normal
-    params: {loc: 0.43, scale: 0.02}  # 35% ± 2% (low variability)
+    params: {loc: 0.43, scale: 0.02}  # percentage
 
   occ_yield:
     kind: stochastic
     distribution: normal
-    params: {loc: 0.11, scale: 0.02}  # 40% ± 2%
+    params: {loc: 0.11, scale: 0.02}  # percentage
 
   beverage_carton_yield:
     kind: stochastic
     distribution: normal
-    params: {loc: 0.03, scale: 0.01}  # 15% ± 1%
+    params: {loc: 0.03, scale: 0.01}  # percentage
 
   # Mix yield is calculated as residual: 1 - (deink + occ + beverage_carton)
 
-  # Downstream selling prices with two-level stochastic model (EUR per tonne)
+  # =============================================================================
+  # DOWNSTREAM PRICING - TWO-LEVEL STOCHASTIC MODEL
+  # =============================================================================
   # Two-level model: yearly cycle * monthly seasonal index
-  # 2020 data dropped (Covid outlier)
   
   deink_price:
     kind: stochastic
@@ -157,7 +164,7 @@ variables:
 
   beverage_carton_price:
     kind: deterministic
-    value: 2500  # NOK per tonne (stable premium product, no seasonality)
+    value: 2500  # NOK per tonne
 
   mix_price:
     kind: stochastic
@@ -169,9 +176,9 @@ variables:
         distribution: beta_pert
         temporal: yearly
         params:
-          low: 20.0    # Minimum mix price: 20 EUR/tonne
-          mode: 45.0   # Most likely price: 45 EUR/tonne  
-          high: 120.0  # Maximum price: 120 EUR/tonne
+          low: 20.0    # EUR/tonne
+          mode: 45.0   # EUR/tonne  
+          high: 120.0  # EUR/tonne
       season_index:
         kind: stochastic
         distribution: beta_pert
@@ -190,47 +197,55 @@ variables:
           10: {low: 0.887, mode: 1.160, high: 2.481}  # November
           11: {low: 0.855, mode: 0.988, high: 2.621}  # December
 
-  # Currency conversion
+  # =============================================================================
+  # CURRENCY AND MARKET CONDITIONS
+  # =============================================================================
   eur_nok_exchange_rate:
     kind: stochastic
     distribution: students_t
-    params: {df: 5, loc: 11.5, scale: 0.6}  # NOK per EUR (11.5 ± 0.6, heavy tails)
+    params: {df: 5, loc: 11.5, scale: 0.6}  # NOK per EUR
 
-  # Tax and depreciation parameters
+  # =============================================================================
+  # TAX AND DEPRECIATION
+  # =============================================================================
   depreciation_rate:
     kind: deterministic
-    value: 0.20  # Annual depreciation rate (20% declining balance)
+    value: 0.20  # Annual depreciation rate
     
   tax_rate:
     kind: deterministic
-    value: 0.22  # Corporate tax rate (22%)
+    value: 0.22  # Corporate tax rate
 
-  # Capacity constraint parameters
+  # =============================================================================
+  # OPERATIONAL CONSTRAINTS
+  # =============================================================================
   sorting_capacity_tonnes_per_hour:
     kind: stochastic
     distribution: normal
-    params: {loc: 15.0, scale: 1.0}  # tonnes/hour (15 ± 1 tonnes/hour)
+    params: {loc: 15.0, scale: 1.0}  # tonnes/hour
       
   working_days_per_year:
     kind: stochastic
     distribution: normal
-    params: {loc: 240, scale: 10}  # working days/year (240 ± 10 days)
+    params: {loc: 240, scale: 10}  # working days/year
       
   working_hours_per_day:
     kind: stochastic
     distribution: normal
-    params: {loc: 8.0, scale: 0.5}  # hours/day (8 ± 0.5 hours)
+    params: {loc: 8.0, scale: 0.5}  # hours/day
 
   unforeseen_downtime_percentage:
     kind: stochastic
     distribution: triangular
-    params: {low: 0.02, mode: 0.05, high: 0.10}  # percentage (2% best case, 5% typical, 15% worst case)
+    params: {low: 0.02, mode: 0.05, high: 0.10}  # percentage
 
-  # Terminal value parameters
+  # =============================================================================
+  # TERMINAL VALUE PARAMETERS
+  # =============================================================================
   asset_life_years:
     kind: deterministic
     value: 25  # Total asset life (years)
       
   terminal_growth_rate:
     kind: deterministic
-    value: 0.00  # Annual growth rate for terminal period (0% = flat)
+    value: 0.00  # Annual growth rate for terminal period

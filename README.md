@@ -60,10 +60,16 @@ All commits must follow conventional commit format:
 - `test:` - Adding or updating tests
 - `chore:` - Maintenance tasks
 
+**Scope Guidelines:**
+- **Always use the project name as the scope** when working on project-specific files
+- Use kebab-case for project names (e.g., `paper-sorting-monte-carlo`)
+- For monorepo-wide changes, omit the scope
+
 **Examples:**
-- `feat(paper-sorting): add two-level stochastic pricing model`
-- `fix(montecarlo): resolve composite variable sampling issue`
-- `docs: update README with monorepo structure`
+- `feat(paper-sorting-monte-carlo): add two-level stochastic pricing model`
+- `fix(paper-sorting-monte-carlo): resolve composite variable sampling issue`
+- `chore(paper-sorting-monte-carlo): reorganize yaml scenario files`
+- `docs: update README with monorepo structure` (monorepo-wide change)
 
 ## 🔧 Adding New Projects
 
