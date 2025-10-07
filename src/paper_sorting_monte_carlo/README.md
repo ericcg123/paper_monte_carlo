@@ -72,6 +72,13 @@ This project models the financial performance of paper sorting facilities under 
   - Baling Wire: 600,000 (wire/string for baling operations)
   - Insurance: 500,000 (facility and equipment insurance)
   - **Total**: 2,950,000 NOK/year
+- **Labor costs** (shift-based structure):
+  - 3 workers per shift (configurable for multi-shift operations)
+  - Base annual wage: 550,000 NOK/worker + 35% social costs
+  - Saturday overflow work: 2 workers when capacity constraints bind
+  - Overtime premium: 100% (double pay)
+  - Workers paid during downtime (can't be sent home)
+  - **Typical annual**: ~2,200,000 NOK (single shift)
 - **Variable costs**: Automatically scale with volume trends
 - **Capacity constraints**: Overflow material bypasses sorting, sold directly as mix
 - **Corporate tax**: 22% on EBIT with depreciation tax shield (20% declining balance)
@@ -190,6 +197,7 @@ scenario = Scenario(
 - Temporal variable analysis
 - Revenue and cost breakdowns
 - **Fixed opex breakdown** (itemized cost sanity check)
+- **Labor cost analysis** (workforce structure, shift patterns, overtime impact)
 - Free cash flow analysis
 - Supplier volume and price analysis
 - Volume vs capacity constraint plots

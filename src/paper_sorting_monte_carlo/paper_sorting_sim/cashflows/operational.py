@@ -233,10 +233,11 @@ def monthly_revenue(params: dict, period: int) -> float:
 def monthly_opex(params: dict, period: int) -> float:
     """Calculate total monthly operating expenses in NOK.
     
-    Total opex = Material costs + Processing costs + Fixed opex (itemized)
+    Total opex = Material costs + Processing costs + Fixed opex (itemized) + Labor costs
     - Material costs: Upstream waste paper costs (aggregated from suppliers)
     - Processing costs: Sorting + Baling costs (varies with volume)
     - Fixed opex: Sum of itemized annual costs (energy, service, fuel, wire, insurance)
+    - Labor costs: Shift-based wages with overflow-driven Saturday work
 
     Args:
         params: Dictionary with supplier volumes/prices, itemized fixed opex variables (NOK/year)
@@ -245,6 +246,8 @@ def monthly_opex(params: dict, period: int) -> float:
     Returns:
         Total monthly operating expenses in NOK
     """
+    from .micro import labor_cost_monthly
+    
     # Note: upstream aggregates should already be populated by Monte Carlo engine
     # params = populate_upstream_aggregates(params)  # Commented out to avoid double-calculation
     
@@ -262,7 +265,10 @@ def monthly_opex(params: dict, period: int) -> float:
     )
     monthly_fixed_opex = annual_fixed_costs / 12
     
-    return monthly_variable_opex + monthly_fixed_opex
+    # Labor costs: Shift-based with overflow-driven Saturday work
+    labor_costs = labor_cost_monthly(params, period)
+    
+    return monthly_variable_opex + monthly_fixed_opex + labor_costs
 
 def monthly_variable_opex_detailed(params: dict, period: int) -> float:
     """Calculate detailed monthly variable operating expenses with capacity constraints in NOK.

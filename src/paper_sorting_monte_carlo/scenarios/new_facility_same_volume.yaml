@@ -48,6 +48,47 @@ variables:
     params: {loc: 500000, scale: 40000}  # NOK per year (facility and equipment insurance)
 
   # =============================================================================
+  # LABOR COSTS - SHIFT-BASED STRUCTURE
+  # =============================================================================
+  shift_1_workers:
+    kind: deterministic
+    value: 3  # Main shift with deliveries and production
+    
+  shift_2_workers:
+    kind: deterministic
+    value: 0  # Evening shift (not operating in base case)
+    
+  shift_3_workers:
+    kind: deterministic
+    value: 0  # Night shift (not operating in base case)
+    
+  enable_saturday_overflow_work:
+    kind: deterministic
+    value: 1  # 1 = enabled, 0 = disabled
+    
+  saturday_shift_workers:
+    kind: deterministic
+    value: 2  # Reduced crew for overflow processing
+    
+  saturday_work_frequency_when_overflow:
+    kind: stochastic
+    distribution: triangular
+    params: {low: 1, mode: 2, high: 4}  # Saturdays per month when overflow occurs
+    
+  annual_wage_per_worker:
+    kind: stochastic
+    distribution: normal
+    params: {loc: 550000, scale: 20000}  # NOK per worker per year (base pay)
+    
+  social_cost_rate:
+    kind: deterministic
+    value: 0.35  # 35% of base pay (social costs, benefits, etc.)
+    
+  saturday_overtime_premium_rate:
+    kind: deterministic
+    value: 1.0  # 100% premium (double pay) for Saturday work
+
+  # =============================================================================
   # UPSTREAM SUPPLIERS - VOLUMES AND PRICING
   # =============================================================================
   # Supplier 1: Bir Ressurs (dynamic pricing based on market conditions)
