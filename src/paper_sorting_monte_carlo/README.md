@@ -8,7 +8,7 @@ This project models the financial performance of paper sorting facilities under 
 
 ## 🔧 Key Features
 
-- **Dynamic Multi-Supplier Modeling**: Automatically detects suppliers from scenario files (no code changes needed)
+- **Dynamic Multi-Supplier Modeling**: Automatically detects suppliers from scenario files 
 - **Two-Level Stochastic Pricing**: Combines yearly market cycles with monthly seasonal patterns
 - **Physically Consistent Yields**: Dirichlet distribution ensures yields sum to exactly 100%
 - **Hierarchical Cash Flow Modeling**: Three-tier architecture (Financial → Operational → Micro)
@@ -65,7 +65,20 @@ This project models the financial performance of paper sorting facilities under 
 - **Processing costs**: 
   - Sorting: 200 NOK/t (applies to sorted volume only)
   - Baling: 350 NOK/t (applies to all processed volume including overflow)
-- **Fixed operational expenses**: Scale-independent overhead
+- **Fixed operational expenses** (itemized, NOK/year):
+  - Energy: 800,000 (electricity for facility)
+  - Service & Maintenance: 800,000 (equipment service, repairs)
+  - Fuel: 250,000 (diesel for vehicles/equipment)
+  - Baling Wire: 600,000 (wire/string for baling operations)
+  - Insurance: 500,000 (facility and equipment insurance)
+  - **Total**: 2,950,000 NOK/year
+- **Labor costs** (shift-based structure):
+  - 3 workers per shift (configurable for multi-shift operations)
+  - Base annual wage: 550,000 NOK/worker + 35% social costs
+  - Saturday overflow work: 2 workers when capacity constraints bind
+  - Overtime premium: 100% (double pay)
+  - Workers paid during downtime (can't be sent home)
+  - **Typical annual**: ~2,200,000 NOK (single shift)
 - **Variable costs**: Automatically scale with volume trends
 - **Capacity constraints**: Overflow material bypasses sorting, sold directly as mix
 - **Corporate tax**: 22% on EBIT with depreciation tax shield (20% declining balance)
@@ -183,6 +196,8 @@ scenario = Scenario(
 - Price distribution histograms
 - Temporal variable analysis
 - Revenue and cost breakdowns
+- **Fixed opex breakdown** (itemized cost sanity check)
+- **Labor cost analysis** (workforce structure, shift patterns, overtime impact)
 - Free cash flow analysis
 - Supplier volume and price analysis
 - Volume vs capacity constraint plots
