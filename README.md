@@ -1,12 +1,13 @@
 <div align="center">
 
-# Monorepo for Bir Bedrift AS
+
 
 <img src="https://github.com/birno/BIRBedrift/raw/dev/assets/bir-bedrift-header.jpg" alt="BIR BEDRIFT Waste Management Operations" width="800" style="border-radius: 10px; box-shadow: 0 4px 8px rgba(0,0,0,0.1);">
 
 </div>
 
-A monorepo for ad hoc data science and simulation projects. Each project is independent and self-contained.
+# Bir Bedrift Monorepo
+Welcome to Bir Bedrift`s monorepo for ad hoc data science and simulation projects. Each project is independent and self-contained. Please read the readme for guidelines. 
 
 ## 🏗️ Repository Structure
 
@@ -60,10 +61,16 @@ All commits must follow conventional commit format:
 - `test:` - Adding or updating tests
 - `chore:` - Maintenance tasks
 
+**Scope Guidelines:**
+- **Always use the project name as the scope** when working on project-specific files
+- Use kebab-case for project names (e.g., `paper-sorting-monte-carlo`)
+- For monorepo-wide changes, omit the scope
+
 **Examples:**
-- `feat(paper-sorting): add two-level stochastic pricing model`
-- `fix(montecarlo): resolve composite variable sampling issue`
-- `docs: update README with monorepo structure`
+- `feat(paper-sorting-monte-carlo): add two-level stochastic pricing model`
+- `fix(paper-sorting-monte-carlo): resolve composite variable sampling issue`
+- `chore(paper-sorting-monte-carlo): reorganize yaml scenario files`
+- `docs: update README with monorepo structure` (monorepo-wide change)
 
 ## 🔧 Adding New Projects
 

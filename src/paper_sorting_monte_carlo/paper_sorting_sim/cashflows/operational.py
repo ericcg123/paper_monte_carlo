@@ -233,30 +233,42 @@ def monthly_revenue(params: dict, period: int) -> float:
 def monthly_opex(params: dict, period: int) -> float:
     """Calculate total monthly operating expenses in NOK.
     
-    Total opex = Material costs + Processing costs + Fixed opex
+    Total opex = Material costs + Processing costs + Fixed opex (itemized) + Labor costs
     - Material costs: Upstream waste paper costs (aggregated from suppliers)
     - Processing costs: Sorting + Baling costs (varies with volume)
-    - Fixed opex: Monthly fixed operating costs (utilities, admin, etc.)
+    - Fixed opex: Sum of itemized annual costs (energy, service, fuel, wire, insurance)
+    - Labor costs: Shift-based wages with overflow-driven Saturday work
 
     Args:
-        params: Dictionary with supplier volumes/prices, fixed_opex (NOK/year)
+        params: Dictionary with supplier volumes/prices, itemized fixed opex variables (NOK/year)
         period: Month index (0-based, where 0 = first operational month)
 
     Returns:
         Total monthly operating expenses in NOK
     """
+    from .micro import labor_cost_monthly
+    
     # Note: upstream aggregates should already be populated by Monte Carlo engine
     # params = populate_upstream_aggregates(params)  # Commented out to avoid double-calculation
     
     # Calculate monthly variable opex using detailed cost structure
     monthly_variable_opex = monthly_variable_opex_detailed(params, period)
     
-    # Fixed opex: Monthly fixed operating costs
-    # Fixed costs like utilities, labor, maintenance (independent of volume)
-    # Note: fixed_opex in YAML is annual, so convert to monthly
-    monthly_fixed_opex = params["fixed_opex"] / 12
+    # Fixed opex: Sum of itemized annual costs, converted to monthly
+    # Itemized categories: energy, service & maintenance, fuel, baling wire, insurance
+    annual_fixed_costs = (
+        params.get("energy_cost_annual", 0) +
+        params.get("service_maintenance_cost_annual", 0) +
+        params.get("fuel_cost_annual", 0) +
+        params.get("baling_wire_cost_annual", 0) +
+        params.get("insurance_cost_annual", 0)
+    )
+    monthly_fixed_opex = annual_fixed_costs / 12
     
-    return monthly_variable_opex + monthly_fixed_opex
+    # Labor costs: Shift-based with overflow-driven Saturday work
+    labor_costs = labor_cost_monthly(params, period)
+    
+    return monthly_variable_opex + monthly_fixed_opex + labor_costs
 
 def monthly_variable_opex_detailed(params: dict, period: int) -> float:
     """Calculate detailed monthly variable operating expenses with capacity constraints in NOK.
