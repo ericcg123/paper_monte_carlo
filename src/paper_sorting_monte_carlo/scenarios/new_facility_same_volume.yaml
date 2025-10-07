@@ -14,15 +14,38 @@ variables:
     distribution: normal
     params: {loc: 30000000, scale: 1000000}  # NOK
     
-  fixed_opex:
-    kind: stochastic
-    distribution: normal
-    params: {loc: 1000000, scale: 200000}  # NOK per year 
-    
   revenue_growth:
     kind: stochastic
     distribution: uniform
     params: {low: 0.00, high: 0.00}  # Annual growth rate
+
+  # =============================================================================
+  # FIXED OPERATIONAL EXPENSES - ITEMIZED
+  # =============================================================================
+  energy_cost_annual:
+    kind: stochastic
+    distribution: normal
+    params: {loc: 800000, scale: 50000}  # NOK per year (electricity for facility)
+    
+  service_maintenance_cost_annual:
+    kind: stochastic
+    distribution: normal
+    params: {loc: 800000, scale: 60000}  # NOK per year (equipment service, repairs)
+
+  fuel_cost_annual:
+    kind: stochastic
+    distribution: normal
+    params: {loc: 250000, scale: 25000}  # NOK per year (diesel for all vehicles/equipment)
+
+  baling_wire_cost_annual:
+    kind: stochastic
+    distribution: normal
+    params: {loc: 600000, scale: 50000}  # NOK per year (wire/string for baling operations)
+
+  insurance_cost_annual:
+    kind: stochastic
+    distribution: normal
+    params: {loc: 500000, scale: 40000}  # NOK per year (facility and equipment insurance)
 
   # =============================================================================
   # UPSTREAM SUPPLIERS - VOLUMES AND PRICING
