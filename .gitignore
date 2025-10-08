@@ -145,4 +145,4 @@ temp/
 tmp/
 
 # Old project structure (to be removed)
-notebooks/
+# (notebooks/ line removed - notebooks are now part of project structure)
