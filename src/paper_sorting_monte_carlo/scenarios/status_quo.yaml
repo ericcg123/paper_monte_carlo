@@ -56,7 +56,7 @@ variables:
     
   shift_2_workers:
     kind: deterministic
-    value: 0  # Evening shift (not operating in status quo)
+    value: 2  # Evening shift (not operating in status quo)
     
   shift_3_workers:
     kind: deterministic
@@ -292,10 +292,8 @@ variables:
     distribution: normal
     params: {loc: 240, scale: 5}  # working days/year
       
-  working_hours_per_day:
-    kind: stochastic
-    distribution: normal
-    params: {loc: 8.0, scale: 0.5}  # hours/day
+  # Note: working_hours_per_day removed - shifts now use standard 8-hour periods
+  # Each active shift (shift_X_workers > 0) adds exactly 8 hours of operation
 
   unforeseen_downtime_percentage:
     kind: stochastic
