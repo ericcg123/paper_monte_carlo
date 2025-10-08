@@ -45,8 +45,6 @@ def calculate_weighted_upstream_price(params: dict) -> float:
     Returns:
         Volume-weighted average price in NOK/tonne
     """
-    from .micro import baling_cost_per_tonne
-    
     # Dynamically find all supplier volume variables
     supplier_volume_vars = [
         key for key in params.keys() 
@@ -76,11 +74,12 @@ def calculate_weighted_upstream_price(params: dict) -> float:
             continue
             
         if pricing_type == "dynamic":
-            # Calculate dynamic price: mix_price * eur_nok_exchange_rate - baling_cost
+            # Calculate dynamic price: mix_price * eur_nok_exchange_rate - baling_cost_for_pricing
+            # Note: baling_cost_for_pricing is a negotiation parameter, NOT an actual P&L cost
             mix_price_eur = params.get("mix_price", 0)
             exchange_rate = params.get("eur_nok_exchange_rate", 11.5)
-            baling_cost = baling_cost_per_tonne(params, 0)  # Use period 0 as default
-            price = (mix_price_eur * exchange_rate) - baling_cost
+            baling_cost_for_pricing = params.get("baling_cost_for_pricing", 350)
+            price = (mix_price_eur * exchange_rate) - baling_cost_for_pricing
         else:
             # Use fixed price from params
             price = params.get(price_var, 200)  # Default to 200 NOK if not found
@@ -106,25 +105,26 @@ def calculate_supplier_prices(params: dict) -> dict:
     Returns:
         Updated params dictionary with calculated supplier prices
     """
-    from .micro import baling_cost_per_tonne
-    
     # Create a copy to avoid modifying the original
     updated_params = params.copy()
     
-    # Calculate dynamic prices for Bir Ressurs and Øyvar
+    # Calculate dynamic prices for suppliers with market-based pricing
     if "mix_price" in params and "eur_nok_exchange_rate" in params:
-        # Dynamic price = mix_price * eur_nok_exchange_rate - baling_cost
+        # Dynamic price = mix_price * eur_nok_exchange_rate - baling_cost_for_pricing
+        # Note: baling_cost_for_pricing is a negotiation parameter, NOT an actual P&L cost
         mix_price_eur = params["mix_price"]
         exchange_rate = params["eur_nok_exchange_rate"]
-        baling_cost = baling_cost_per_tonne(params, 0)  # Use period 0 as default
+        baling_cost_for_pricing = params.get("baling_cost_for_pricing", 350)
         
-        dynamic_price = (mix_price_eur * exchange_rate) - baling_cost
+        dynamic_price = (mix_price_eur * exchange_rate) - baling_cost_for_pricing
         
-        # Update placeholder prices with calculated values
+        # Update placeholder prices with calculated values (prices marked with -1)
         if params.get("bir_ressurs_price", 0) <= 0:
             updated_params["bir_ressurs_price"] = dynamic_price
         if params.get("oyvar_price", 0) <= 0:
             updated_params["oyvar_price"] = dynamic_price
+        if params.get("ivar_price", 0) <= 0:
+            updated_params["ivar_price"] = dynamic_price
     
     return updated_params
 
@@ -271,25 +271,27 @@ def monthly_opex(params: dict, period: int) -> float:
     return monthly_variable_opex + monthly_fixed_opex + labor_costs
 
 def monthly_variable_opex_detailed(params: dict, period: int) -> float:
-    """Calculate detailed monthly variable operating expenses with capacity constraints in NOK.
+    """Calculate monthly variable operating expenses (material costs only) in NOK.
     
-    Breaks down variable costs into:
-    - Upstream material costs (applies to all incoming volume)
-    - Sorting costs (applies to sorted volume only)
-    - Baling costs (applies to all processed volume - sorted + overflow)
+    Variable costs that scale with volume:
+    - Upstream material costs (what we pay suppliers for waste paper)
     
-    Note: Variable opex scales with volume, so volume growth trends are automatically
-    reflected in opex calculations.
+    Note: Processing costs (sorting, baling) are covered by fixed opex parameters:
+    - Energy: Powers sorting and baling equipment
+    - Labor: Workers who operate the facility
+    - Baling wire: Materials for baling operations
+    - Fuel: Equipment operation
+    - Service & Maintenance: Equipment upkeep
+    
+    Volume growth trends are automatically reflected in material costs.
 
     Args:
-        params: Dictionary with upstream parameters, volumes, and capacity constraints
+        params: Dictionary with upstream parameters and volume data
         period: Month index (0-based, where 0 = first operational month)
 
     Returns:
-        Total monthly variable opex in NOK
+        Total monthly variable opex in NOK (material costs only)
     """
-    from .micro import sorting_cost_per_tonne, baling_cost_per_tonne
-    
     # Convert period to year for volume growth trend
     year = period // 12
     
@@ -302,21 +304,10 @@ def monthly_variable_opex_detailed(params: dict, period: int) -> float:
     monthly_incoming = annual_volume / 12
     
     # Material costs: Upstream waste paper cost (applies to all incoming volume)
+    # This is the only true variable cost - what we pay suppliers
     upstream_material_cost = params["upstream_price"] * monthly_incoming
     
-    # Calculate capacity constraint and volume split
-    sorting_capacity = calculate_monthly_sorting_capacity(params)
-    sorted_volume, overflow_volume = split_volume_by_capacity(monthly_incoming, sorting_capacity)
-    
-    # Processing costs with capacity constraints
-    # Sorting costs: Only applies to volume that goes through sorting
-    sorting_costs = sorted_volume * sorting_cost_per_tonne(params, period)
-    
-    # Baling costs: Applies to all processed volume (sorted + overflow)
-    total_processed_volume = sorted_volume + overflow_volume  # Should equal monthly_incoming
-    baling_costs = total_processed_volume * baling_cost_per_tonne(params, period)
-    
-    return upstream_material_cost + sorting_costs + baling_costs
+    return upstream_material_cost
 
 
 def calculate_monthly_sorting_capacity(params: dict) -> float:
