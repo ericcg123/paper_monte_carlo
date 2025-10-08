@@ -323,7 +323,6 @@ def calculate_monthly_sorting_capacity(params: dict) -> float:
         - Unforeseen downtime reduces equipment availability
     """
     tonnes_per_hour = params["sorting_capacity_tonnes_per_hour"]
-    hours_per_day = params["working_hours_per_day"]
     days_per_year = params["working_days_per_year"]
     downtime_pct = params["unforeseen_downtime_percentage"]
     
@@ -342,14 +341,21 @@ def calculate_monthly_sorting_capacity(params: dict) -> float:
     if num_active_shifts == 0:
         return 0.0
     
-    # Calculate daily operating hours based on staffing
-    # Each shift operates for hours_per_day, multiple shifts extend operating hours
-    daily_operating_hours = hours_per_day * num_active_shifts
+    # Calculate daily operating hours based on active shifts
+    # Each shift is a standard 8-hour shift
+    # When you activate shift 2, you add 8 hours; shift 3 adds another 8 hours
+    STANDARD_SHIFT_HOURS = 8.0
+    daily_operating_hours = STANDARD_SHIFT_HOURS * num_active_shifts
     
     # Calculate annual operating hours with staffing
     annual_operating_hours = daily_operating_hours * days_per_year
     
     # Equipment capacity: tonnes/hour × operating hours × uptime
+    # All variability in capacity now comes from:
+    # - tonnes_per_hour (equipment throughput varies)
+    # - days_per_year (operational days varies)  
+    # - downtime_pct (equipment availability varies)
+    # NOT from variable shift lengths
     effective_uptime = 1 - downtime_pct
     annual_equipment_capacity = tonnes_per_hour * annual_operating_hours * effective_uptime
     
