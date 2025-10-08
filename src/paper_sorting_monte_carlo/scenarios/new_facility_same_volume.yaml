@@ -292,8 +292,6 @@ variables:
     distribution: normal
     params: {loc: 240, scale: 10}  # working days/year
       
-  # Note: working_hours_per_day removed - shifts now use standard 8-hour periods
-  # Each active shift (shift_X_workers > 0) adds exactly 8 hours of operation
 
   unforeseen_downtime_percentage:
     kind: stochastic
