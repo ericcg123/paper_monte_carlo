@@ -56,7 +56,7 @@ variables:
     
   shift_2_workers:
     kind: deterministic
-    value: 2  # Evening shift (not operating in status quo)
+    value: 0  # Evening shift (not operating in status quo)
     
   shift_3_workers:
     kind: deterministic
