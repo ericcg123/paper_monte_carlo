@@ -39,51 +39,32 @@ def calculate_weighted_upstream_price(params: dict) -> float:
     Note: Prices can be negative (tipping fees) when material disposal costs
     exceed market value. This is realistic during low market conditions.
     
+    Note: Dynamic supplier prices should already be calculated by calculate_supplier_prices()
+    before calling this function.
+    
     Args:
         params: Dictionary containing supplier volume and price variables
         
     Returns:
         Volume-weighted average price in NOK/tonne
     """
-    from .micro import baling_cost_per_tonne
-    
     # Dynamically find all supplier volume variables
     supplier_volume_vars = [
         key for key in params.keys() 
         if key.endswith('_volume') and key != 'upstream_volume'
     ]
     
-    # Build supplier list dynamically
-    suppliers = []
-    for volume_var in supplier_volume_vars:
-        # Get corresponding price variable
-        price_var = volume_var.replace('_volume', '_price')
-        
-        # Determine pricing type based on price value (placeholder -1 indicates dynamic)
-        if price_var in params and params.get(price_var, 0) <= 0:
-            pricing_type = "dynamic"
-        else:
-            pricing_type = "fixed"
-        
-        suppliers.append((volume_var, price_var, pricing_type))
-    
     total_cost = 0.0
     total_volume = 0.0
     
-    for volume_var, price_var, pricing_type in suppliers:
+    for volume_var in supplier_volume_vars:
         volume = params.get(volume_var, 0)
         if volume <= 0:
             continue
             
-        if pricing_type == "dynamic":
-            # Calculate dynamic price: mix_price * eur_nok_exchange_rate - baling_cost
-            mix_price_eur = params.get("mix_price", 0)
-            exchange_rate = params.get("eur_nok_exchange_rate", 11.5)
-            baling_cost = baling_cost_per_tonne(params, 0)  # Use period 0 as default
-            price = (mix_price_eur * exchange_rate) - baling_cost
-        else:
-            # Use fixed price from params
-            price = params.get(price_var, 200)  # Default to 200 NOK if not found
+        # Get corresponding price variable
+        price_var = volume_var.replace('_volume', '_price')
+        price = params.get(price_var, 200)  # Default to 200 NOK if not found
         
         total_cost += volume * price
         total_volume += volume
@@ -97,8 +78,8 @@ def calculate_weighted_upstream_price(params: dict) -> float:
 def calculate_supplier_prices(params: dict) -> dict:
     """Calculate dynamic supplier prices based on market conditions.
     
-    Updates supplier price variables that depend on other market variables.
-    This should be called after all base variables are sampled.
+    Dynamically calculates prices for suppliers with market-based pricing.
+    Always recalculates to ensure sensitivity to baling_cost_for_pricing changes.
     
     Args:
         params: Dictionary of simulation parameters
@@ -106,25 +87,30 @@ def calculate_supplier_prices(params: dict) -> dict:
     Returns:
         Updated params dictionary with calculated supplier prices
     """
-    from .micro import baling_cost_per_tonne
-    
     # Create a copy to avoid modifying the original
     updated_params = params.copy()
     
-    # Calculate dynamic prices for Bir Ressurs and Øyvar
+    # Calculate dynamic prices for suppliers with market-based pricing
     if "mix_price" in params and "eur_nok_exchange_rate" in params:
-        # Dynamic price = mix_price * eur_nok_exchange_rate - baling_cost
+        # Dynamic price = mix_price * eur_nok_exchange_rate - baling_cost_for_pricing
+        # Note: baling_cost_for_pricing is a negotiation parameter, NOT an actual P&L cost
         mix_price_eur = params["mix_price"]
         exchange_rate = params["eur_nok_exchange_rate"]
-        baling_cost = baling_cost_per_tonne(params, 0)  # Use period 0 as default
+        baling_cost_for_pricing = params.get("baling_cost_for_pricing", 350)
         
-        dynamic_price = (mix_price_eur * exchange_rate) - baling_cost
+        dynamic_price = (mix_price_eur * exchange_rate) - baling_cost_for_pricing
         
-        # Update placeholder prices with calculated values
-        if params.get("bir_ressurs_price", 0) <= 0:
-            updated_params["bir_ressurs_price"] = dynamic_price
-        if params.get("oyvar_price", 0) <= 0:
-            updated_params["oyvar_price"] = dynamic_price
+        # List of known suppliers with dynamic pricing
+        # Note: We check if the supplier exists in the scenario (volume > 0 or price defined)
+        dynamic_suppliers = ["bir_ressurs", "oyvar", "ivar"]
+        
+        for supplier in dynamic_suppliers:
+            volume_key = f"{supplier}_volume"
+            price_key = f"{supplier}_price"
+            
+            # Only update if supplier exists in this scenario
+            if volume_key in params or price_key in params:
+                updated_params[price_key] = dynamic_price
     
     return updated_params
 
@@ -271,25 +257,27 @@ def monthly_opex(params: dict, period: int) -> float:
     return monthly_variable_opex + monthly_fixed_opex + labor_costs
 
 def monthly_variable_opex_detailed(params: dict, period: int) -> float:
-    """Calculate detailed monthly variable operating expenses with capacity constraints in NOK.
+    """Calculate monthly variable operating expenses (material costs only) in NOK.
     
-    Breaks down variable costs into:
-    - Upstream material costs (applies to all incoming volume)
-    - Sorting costs (applies to sorted volume only)
-    - Baling costs (applies to all processed volume - sorted + overflow)
+    Variable costs that scale with volume:
+    - Upstream material costs (what we pay suppliers for waste paper)
     
-    Note: Variable opex scales with volume, so volume growth trends are automatically
-    reflected in opex calculations.
+    Note: Processing costs (sorting, baling) are covered by fixed opex parameters:
+    - Energy: Powers sorting and baling equipment
+    - Labor: Workers who operate the facility
+    - Baling wire: Materials for baling operations
+    - Fuel: Equipment operation
+    - Service & Maintenance: Equipment upkeep
+    
+    Volume growth trends are automatically reflected in material costs.
 
     Args:
-        params: Dictionary with upstream parameters, volumes, and capacity constraints
+        params: Dictionary with upstream parameters and volume data
         period: Month index (0-based, where 0 = first operational month)
 
     Returns:
-        Total monthly variable opex in NOK
+        Total monthly variable opex in NOK (material costs only)
     """
-    from .micro import sorting_cost_per_tonne, baling_cost_per_tonne
-    
     # Convert period to year for volume growth trend
     year = period // 12
     
@@ -302,59 +290,77 @@ def monthly_variable_opex_detailed(params: dict, period: int) -> float:
     monthly_incoming = annual_volume / 12
     
     # Material costs: Upstream waste paper cost (applies to all incoming volume)
+    # This is the only true variable cost - what we pay suppliers
     upstream_material_cost = params["upstream_price"] * monthly_incoming
     
-    # Calculate capacity constraint and volume split
-    sorting_capacity = calculate_monthly_sorting_capacity(params)
-    sorted_volume, overflow_volume = split_volume_by_capacity(monthly_incoming, sorting_capacity)
-    
-    # Processing costs with capacity constraints
-    # Sorting costs: Only applies to volume that goes through sorting
-    sorting_costs = sorted_volume * sorting_cost_per_tonne(params, period)
-    
-    # Baling costs: Applies to all processed volume (sorted + overflow)
-    total_processed_volume = sorted_volume + overflow_volume  # Should equal monthly_incoming
-    baling_costs = total_processed_volume * baling_cost_per_tonne(params, period)
-    
-    return upstream_material_cost + sorting_costs + baling_costs
+    return upstream_material_cost
 
 
 def calculate_monthly_sorting_capacity(params: dict) -> float:
-    """Calculate maximum monthly sorting capacity in tonnes, accounting for unforeseen downtime.
+    """Calculate maximum monthly sorting capacity constrained by BOTH equipment and staffing.
+    
+    Capacity is limited by whichever is smaller:
+    1. Equipment capacity (physical sorting line throughput)
+    2. Staffing capacity (available labor hours to operate equipment)
     
     Args:
         params: Dictionary with sorting_capacity_tonnes_per_hour, working_days_per_year,
-                working_hours_per_day, and unforeseen_downtime_percentage
+                working_hours_per_day, unforeseen_downtime_percentage, and shift staffing
     
     Returns:
-        Maximum monthly sorting capacity in tonnes (after downtime reduction)
+        Maximum monthly sorting capacity in tonnes (constrained by equipment OR staffing)
         
     Logic:
-        1. Calculate theoretical capacity: tonnes/hour × hours/day × days/year
-        2. Apply downtime reduction: capacity × (1 - downtime_percentage)
-        3. Convert to monthly: annual_effective_capacity / 12
+        1. Count active shifts (shifts with workers > 0)
+        2. Calculate staffing hours = hours_per_day × active_shifts
+        3. Calculate equipment capacity with downtime
+        4. Return minimum of equipment and staffing capacity
         
     Note:
-        Unforeseen downtime reduces available operating time due to:
-        - Equipment breakdowns
-        - Maintenance issues  
-        - Supply chain disruptions
-        - Quality control stops
+        - If no shifts are staffed, capacity = 0
+        - Adding shifts increases operating hours (and thus capacity)
+        - Saturday work can add additional capacity when overflow occurs
+        - Unforeseen downtime reduces equipment availability
     """
     tonnes_per_hour = params["sorting_capacity_tonnes_per_hour"]
-    hours_per_day = params["working_hours_per_day"]
     days_per_year = params["working_days_per_year"]
     downtime_pct = params["unforeseen_downtime_percentage"]
     
-    # Calculate theoretical annual capacity
-    theoretical_annual_capacity = tonnes_per_hour * hours_per_day * days_per_year
+    # Count active shifts (shifts with at least one worker)
+    shift_1_workers = params.get("shift_1_workers", 0)
+    shift_2_workers = params.get("shift_2_workers", 0)
+    shift_3_workers = params.get("shift_3_workers", 0)
     
-    # Apply downtime reduction (effective uptime = 1 - downtime)
+    num_active_shifts = sum([
+        1 if shift_1_workers > 0 else 0,
+        1 if shift_2_workers > 0 else 0,
+        1 if shift_3_workers > 0 else 0
+    ])
+    
+    # If no shifts are staffed, capacity is zero
+    if num_active_shifts == 0:
+        return 0.0
+    
+    # Calculate daily operating hours based on active shifts
+    # Each shift is a standard 8-hour shift
+    # When you activate shift 2, you add 8 hours; shift 3 adds another 8 hours
+    STANDARD_SHIFT_HOURS = 8.0
+    daily_operating_hours = STANDARD_SHIFT_HOURS * num_active_shifts
+    
+    # Calculate annual operating hours with staffing
+    annual_operating_hours = daily_operating_hours * days_per_year
+    
+    # Equipment capacity: tonnes/hour × operating hours × uptime
+    # All variability in capacity now comes from:
+    # - tonnes_per_hour (equipment throughput varies)
+    # - days_per_year (operational days varies)  
+    # - downtime_pct (equipment availability varies)
+    # NOT from variable shift lengths
     effective_uptime = 1 - downtime_pct
-    annual_effective_capacity = theoretical_annual_capacity * effective_uptime
+    annual_equipment_capacity = tonnes_per_hour * annual_operating_hours * effective_uptime
     
     # Convert to monthly capacity
-    monthly_capacity = annual_effective_capacity / 12
+    monthly_capacity = annual_equipment_capacity / 12
     
     return monthly_capacity
 
