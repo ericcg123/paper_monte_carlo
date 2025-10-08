@@ -443,8 +443,9 @@ def analyze_capacity_constraints(df):
     """Analyze capacity constraints and utilization."""
     print_section("CAPACITY CONSTRAINT ANALYSIS")
     
-    capacity_cols = ['sorting_capacity_tonnes_per_hour', 'working_hours_per_day', 
-                    'working_days_per_year', 'unforeseen_downtime_percentage']
+    capacity_cols = ['sorting_capacity_tonnes_per_hour', 
+                    'working_days_per_year', 'unforeseen_downtime_percentage',
+                    'shift_1_workers', 'shift_2_workers', 'shift_3_workers']
     
     if not all(col in df.columns for col in capacity_cols) or 'upstream_volume' not in df.columns:
         missing_cols = [col for col in capacity_cols + ['upstream_volume'] if col not in df.columns]
@@ -453,8 +454,16 @@ def analyze_capacity_constraints(df):
     
     # Calculate capacity metrics
     df_capacity = df.copy()
+    
+    # Calculate daily operating hours from active shifts (standard 8-hour shifts)
+    STANDARD_SHIFT_HOURS = 8.0
+    num_active_shifts = ((df_capacity['shift_1_workers'] > 0).astype(int) + 
+                        (df_capacity['shift_2_workers'] > 0).astype(int) + 
+                        (df_capacity['shift_3_workers'] > 0).astype(int))
+    df_capacity['daily_operating_hours'] = STANDARD_SHIFT_HOURS * num_active_shifts
+    
     df_capacity['theoretical_capacity'] = (df_capacity['sorting_capacity_tonnes_per_hour'] * 
-                                         df_capacity['working_hours_per_day'] * 
+                                         df_capacity['daily_operating_hours'] * 
                                          df_capacity['working_days_per_year'])
     
     df_capacity['effective_capacity'] = df_capacity['theoretical_capacity'] * (1 - df_capacity['unforeseen_downtime_percentage'])

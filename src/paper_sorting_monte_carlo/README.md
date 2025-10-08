@@ -61,27 +61,43 @@ This project models the financial performance of paper sorting facilities under 
   - **Mix**: Residual (automatically calculated to reach 100%)
 
 ### **Cost Structure**
-- **Material costs**: Volume-weighted supplier pricing (can be negative during low market conditions)
-- **Processing costs**: 
-  - Sorting: 200 NOK/t (applies to sorted volume only)
-  - Baling: 350 NOK/t (applies to all processed volume including overflow)
-- **Fixed operational expenses** (itemized, NOK/year):
-  - Energy: 800,000 (electricity for facility)
-  - Service & Maintenance: 800,000 (equipment service, repairs)
-  - Fuel: 250,000 (diesel for vehicles/equipment)
-  - Baling Wire: 600,000 (wire/string for baling operations)
-  - Insurance: 500,000 (facility and equipment insurance)
-  - **Total**: 2,950,000 NOK/year
-- **Labor costs** (shift-based structure):
-  - 3 workers per shift (configurable for multi-shift operations)
-  - Base annual wage: 550,000 NOK/worker + 35% social costs
-  - Saturday overflow work: 2 workers when capacity constraints bind
-  - Overtime premium: 100% (double pay)
-  - Workers paid during downtime (can't be sent home)
-  - **Typical annual**: ~2,200,000 NOK (single shift)
-- **Variable costs**: Automatically scale with volume trends
+
+The cost model separates variable costs (material) from fixed operational expenses:
+
+#### **Variable Costs** (scale with volume)
+- **Material costs**: Volume-weighted supplier pricing for waste paper
+  - Can be negative (tipping fees) during low market conditions
+  - Automatically scales with volume growth trends
+  - **Typical**: Varies with market conditions and supplier mix
+
+#### **Fixed Operational Expenses** (itemized, NOK/year)
+All processing costs are included in fixed opex - they do NOT scale per tonne:
+- **Energy**: 800,000 (electricity for sorting and baling equipment)
+- **Service & Maintenance**: 800,000 (equipment service, repairs, upkeep)
+- **Fuel**: 250,000 (diesel for vehicles and equipment operation)
+- **Baling Wire**: 600,000 (wire/string materials for baling operations)
+- **Insurance**: 500,000 (facility and equipment insurance)
+- **Total Fixed Opex**: 2,950,000 NOK/year
+
+#### **Labor Costs** (shift-based structure)
+- **3 workers per shift** (configurable for multi-shift operations)
+- **Base annual wage**: 550,000 NOK/worker + 35% social costs
+- **Saturday overflow work**: 2 workers when capacity constraints bind
+- **Overtime premium**: 100% (double pay for Saturday work)
+- **Workers paid during downtime** (can't be sent home during equipment failures)
+- **Typical annual**: ~2,200,000 NOK (single shift)
+
+#### **Supplier Pricing Parameters**
+- **baling_cost_for_pricing**: 350 NOK/t
+  - Used ONLY in supplier price negotiations (e.g., Bir Ressurs, Øyvar)
+  - NOT an actual P&L cost - just how suppliers calculate dynamic pricing
+  - Formula: `supplier_price = mix_market_price - baling_cost_for_pricing`
+  - Actual processing costs are covered by fixed opex above
+
+#### **Financial Parameters**
 - **Capacity constraints**: Overflow material bypasses sorting, sold directly as mix
 - **Corporate tax**: 22% on EBIT with depreciation tax shield (20% declining balance)
+- **Volume trends**: Automatically affect material costs (not fixed opex)
 
 ## 🚀 Quick Start
 

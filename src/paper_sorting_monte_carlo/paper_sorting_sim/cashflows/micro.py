@@ -1,46 +1,13 @@
 """
 Micro-level driver functions.
 
-These are the lowest-level functions that calculate specific cost drivers
-for the paper sorting facility operations. They provide granular cost
-components that can be aggregated at the operational level.
+These are the lowest-level functions that calculate specific operational drivers
+for the paper sorting facility. Currently focused on labor cost calculations.
+
+Note: Processing costs (sorting, baling, maintenance) are now handled through
+fixed opex parameters in the YAML files (energy, labor, wire, fuel, service, insurance).
+The old micro driver functions have been removed to eliminate double-counting.
 """
-
-def sorting_cost_per_tonne(params: dict, period: int) -> float:
-    """Calculate sorting cost per tonne of processed material.
-
-    This cost applies only to material that goes through the sorting process
-    (within facility capacity). Includes labor, energy, and equipment costs
-    for the sorting operation.
-
-    Args:
-        params: Dictionary of model parameters.
-        period: Time period index (for future micro-driver complexity).
-
-    Returns:
-        Sorting cost per tonne (NOK/tonne) - deterministic placeholder.
-    """
-    return 200.0  # NOK per tonne sorted
-
-def baling_cost_per_tonne(params: dict, period: int) -> float:
-    """Calculate baling cost per tonne of all processed material.
-
-    This cost applies to all processed volume (both sorted fractions and
-    overflow mix) as everything needs to be baled for transport/storage.
-    Includes baling equipment, wire, labor, and handling costs.
-
-    Args:
-        params: Dictionary of model parameters.
-        period: Time period index (for future micro-driver complexity).
-
-    Returns:
-        Baling cost per tonne (NOK/tonne) - deterministic placeholder.
-    """
-    return 350.0  # NOK per tonne processed
-
-def maintenance_cost_per_year(params: dict) -> float:
-    """Legacy placeholder for maintenance cost calculation."""
-    return 500000.0
 
 def labor_cost_monthly(params: dict, period: int) -> float:
     """Calculate monthly labor costs based on shift structure and operational needs.
