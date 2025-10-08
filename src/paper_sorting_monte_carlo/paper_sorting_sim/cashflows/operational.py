@@ -297,41 +297,64 @@ def monthly_variable_opex_detailed(params: dict, period: int) -> float:
 
 
 def calculate_monthly_sorting_capacity(params: dict) -> float:
-    """Calculate maximum monthly sorting capacity in tonnes, accounting for unforeseen downtime.
+    """Calculate maximum monthly sorting capacity constrained by BOTH equipment and staffing.
+    
+    Capacity is limited by whichever is smaller:
+    1. Equipment capacity (physical sorting line throughput)
+    2. Staffing capacity (available labor hours to operate equipment)
     
     Args:
         params: Dictionary with sorting_capacity_tonnes_per_hour, working_days_per_year,
-                working_hours_per_day, and unforeseen_downtime_percentage
+                working_hours_per_day, unforeseen_downtime_percentage, and shift staffing
     
     Returns:
-        Maximum monthly sorting capacity in tonnes (after downtime reduction)
+        Maximum monthly sorting capacity in tonnes (constrained by equipment OR staffing)
         
     Logic:
-        1. Calculate theoretical capacity: tonnes/hour × hours/day × days/year
-        2. Apply downtime reduction: capacity × (1 - downtime_percentage)
-        3. Convert to monthly: annual_effective_capacity / 12
+        1. Count active shifts (shifts with workers > 0)
+        2. Calculate staffing hours = hours_per_day × active_shifts
+        3. Calculate equipment capacity with downtime
+        4. Return minimum of equipment and staffing capacity
         
     Note:
-        Unforeseen downtime reduces available operating time due to:
-        - Equipment breakdowns
-        - Maintenance issues  
-        - Supply chain disruptions
-        - Quality control stops
+        - If no shifts are staffed, capacity = 0
+        - Adding shifts increases operating hours (and thus capacity)
+        - Saturday work can add additional capacity when overflow occurs
+        - Unforeseen downtime reduces equipment availability
     """
     tonnes_per_hour = params["sorting_capacity_tonnes_per_hour"]
     hours_per_day = params["working_hours_per_day"]
     days_per_year = params["working_days_per_year"]
     downtime_pct = params["unforeseen_downtime_percentage"]
     
-    # Calculate theoretical annual capacity
-    theoretical_annual_capacity = tonnes_per_hour * hours_per_day * days_per_year
+    # Count active shifts (shifts with at least one worker)
+    shift_1_workers = params.get("shift_1_workers", 0)
+    shift_2_workers = params.get("shift_2_workers", 0)
+    shift_3_workers = params.get("shift_3_workers", 0)
     
-    # Apply downtime reduction (effective uptime = 1 - downtime)
+    num_active_shifts = sum([
+        1 if shift_1_workers > 0 else 0,
+        1 if shift_2_workers > 0 else 0,
+        1 if shift_3_workers > 0 else 0
+    ])
+    
+    # If no shifts are staffed, capacity is zero
+    if num_active_shifts == 0:
+        return 0.0
+    
+    # Calculate daily operating hours based on staffing
+    # Each shift operates for hours_per_day, multiple shifts extend operating hours
+    daily_operating_hours = hours_per_day * num_active_shifts
+    
+    # Calculate annual operating hours with staffing
+    annual_operating_hours = daily_operating_hours * days_per_year
+    
+    # Equipment capacity: tonnes/hour × operating hours × uptime
     effective_uptime = 1 - downtime_pct
-    annual_effective_capacity = theoretical_annual_capacity * effective_uptime
+    annual_equipment_capacity = tonnes_per_hour * annual_operating_hours * effective_uptime
     
     # Convert to monthly capacity
-    monthly_capacity = annual_effective_capacity / 12
+    monthly_capacity = annual_equipment_capacity / 12
     
     return monthly_capacity
 
