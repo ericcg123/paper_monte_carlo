@@ -39,6 +39,9 @@ def calculate_weighted_upstream_price(params: dict) -> float:
     Note: Prices can be negative (tipping fees) when material disposal costs
     exceed market value. This is realistic during low market conditions.
     
+    Note: Dynamic supplier prices should already be calculated by calculate_supplier_prices()
+    before calling this function.
+    
     Args:
         params: Dictionary containing supplier volume and price variables
         
@@ -51,38 +54,17 @@ def calculate_weighted_upstream_price(params: dict) -> float:
         if key.endswith('_volume') and key != 'upstream_volume'
     ]
     
-    # Build supplier list dynamically
-    suppliers = []
-    for volume_var in supplier_volume_vars:
-        # Get corresponding price variable
-        price_var = volume_var.replace('_volume', '_price')
-        
-        # Determine pricing type based on price value (placeholder -1 indicates dynamic)
-        if price_var in params and params.get(price_var, 0) <= 0:
-            pricing_type = "dynamic"
-        else:
-            pricing_type = "fixed"
-        
-        suppliers.append((volume_var, price_var, pricing_type))
-    
     total_cost = 0.0
     total_volume = 0.0
     
-    for volume_var, price_var, pricing_type in suppliers:
+    for volume_var in supplier_volume_vars:
         volume = params.get(volume_var, 0)
         if volume <= 0:
             continue
             
-        if pricing_type == "dynamic":
-            # Calculate dynamic price: mix_price * eur_nok_exchange_rate - baling_cost_for_pricing
-            # Note: baling_cost_for_pricing is a negotiation parameter, NOT an actual P&L cost
-            mix_price_eur = params.get("mix_price", 0)
-            exchange_rate = params.get("eur_nok_exchange_rate", 11.5)
-            baling_cost_for_pricing = params.get("baling_cost_for_pricing", 350)
-            price = (mix_price_eur * exchange_rate) - baling_cost_for_pricing
-        else:
-            # Use fixed price from params
-            price = params.get(price_var, 200)  # Default to 200 NOK if not found
+        # Get corresponding price variable
+        price_var = volume_var.replace('_volume', '_price')
+        price = params.get(price_var, 200)  # Default to 200 NOK if not found
         
         total_cost += volume * price
         total_volume += volume
@@ -96,8 +78,8 @@ def calculate_weighted_upstream_price(params: dict) -> float:
 def calculate_supplier_prices(params: dict) -> dict:
     """Calculate dynamic supplier prices based on market conditions.
     
-    Updates supplier price variables that depend on other market variables.
-    This should be called after all base variables are sampled.
+    Dynamically calculates prices for suppliers with market-based pricing.
+    Always recalculates to ensure sensitivity to baling_cost_for_pricing changes.
     
     Args:
         params: Dictionary of simulation parameters
@@ -118,13 +100,17 @@ def calculate_supplier_prices(params: dict) -> dict:
         
         dynamic_price = (mix_price_eur * exchange_rate) - baling_cost_for_pricing
         
-        # Update placeholder prices with calculated values (prices marked with -1)
-        if params.get("bir_ressurs_price", 0) <= 0:
-            updated_params["bir_ressurs_price"] = dynamic_price
-        if params.get("oyvar_price", 0) <= 0:
-            updated_params["oyvar_price"] = dynamic_price
-        if params.get("ivar_price", 0) <= 0:
-            updated_params["ivar_price"] = dynamic_price
+        # List of known suppliers with dynamic pricing
+        # Note: We check if the supplier exists in the scenario (volume > 0 or price defined)
+        dynamic_suppliers = ["bir_ressurs", "oyvar", "ivar"]
+        
+        for supplier in dynamic_suppliers:
+            volume_key = f"{supplier}_volume"
+            price_key = f"{supplier}_price"
+            
+            # Only update if supplier exists in this scenario
+            if volume_key in params or price_key in params:
+                updated_params[price_key] = dynamic_price
     
     return updated_params
 
