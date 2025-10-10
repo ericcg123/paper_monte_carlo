@@ -216,6 +216,16 @@ def run_monte_carlo(scenario: Scenario, n_iter: int = 1000, seed: Optional[int] 
         final_params = calculate_supplier_prices(final_period_params)
         final_params = populate_upstream_aggregates(final_params)
         
+        # Fix energy_cost_annual: store the true annual cost (cycle value), not monthly-annualized rate
+        # The cycle value represents the true annual energy cost with yearly price variation
+        if 'energy_cost_annual' in scenario.variables:
+            energy_var = scenario.variables['energy_cost_annual']
+            if energy_var.composite and 'cycle' in energy_var.components:
+                # Get the yearly cycle value for the current year
+                energy_cycle_key = f"energy_cost_annual_year_{current_year}"
+                if energy_cycle_key in yearly_cycles:
+                    final_params['energy_cost_annual'] = yearly_cycles[energy_cycle_key]
+        
         # Store results with base parameters and cash flow time series
         result_dict = {
             "scenario": scenario.name,
