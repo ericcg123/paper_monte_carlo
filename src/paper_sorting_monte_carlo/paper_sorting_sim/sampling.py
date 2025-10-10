@@ -161,7 +161,7 @@ def sample_variable(var: Variable, period: Optional[int] = None, yearly_cycles: 
         return var.value
     
     elif var.kind == "stochastic":
-        # Handle composite variables (two-level pricing model)
+        # Handle composite variables (two-level model)
         if var.composite and var.components:
             if not var.formula or var.formula != "cycle * season_index":
                 raise ValueError(f"Unsupported composite formula: {var.formula}")
@@ -185,7 +185,7 @@ def sample_variable(var: Variable, period: Optional[int] = None, yearly_cycles: 
             
             season_value = sample_variable(season_var, period)
             
-            # Apply formula: price = cycle * season_index
+            # Apply formula: value = cycle * season_index
             return cycle_value * season_value
         
         # Handle regular temporal variables

@@ -14,18 +14,43 @@ variables:
     distribution: normal
     params: {loc: 30000000, scale: 1000000}  # NOK
     
-  revenue_growth:
+  volume_growth_rate:
     kind: stochastic
     distribution: uniform
-    params: {low: 0.00, high: 0.00}  # Annual growth rate
+    params: {low: 0.00, high: 0.00}  # Annual volume growth rate
 
   # =============================================================================
   # FIXED OPERATIONAL EXPENSES - ITEMIZED
   # =============================================================================
   energy_cost_annual:
     kind: stochastic
-    distribution: normal
-    params: {loc: 800000, scale: 50000}  # NOK per year (electricity for facility)
+    composite: true
+    formula: "cycle * season_index"
+    components:
+      cycle:
+        kind: stochastic
+        distribution: lognormal
+        temporal: yearly
+        params:
+          mu: 13.6976   # ln(800k * 1.112) - annual baseline with price variation
+          sigma: 0.0625  # Conservative volatility (excludes 2022 crisis)
+      season_index:
+        kind: stochastic
+        distribution: beta_pert
+        temporal: true
+        schedule:
+          0: {low: 0.836, mode: 1.307, high: 1.776}  # Jan (10.89% * 12 = 1.307)
+          1: {low: 0.942, mode: 1.105, high: 1.268}  # Feb (9.21% * 12 = 1.105)
+          2: {low: 0.756, mode: 1.112, high: 1.470}  # Mar (9.27% * 12 = 1.112)
+          3: {low: 0.640, mode: 1.015, high: 1.391}  # Apr (8.46% * 12 = 1.015)
+          4: {low: 0.686, mode: 0.853, high: 1.020}  # May (7.11% * 12 = 0.853)
+          5: {low: 0.702, mode: 0.830, high: 0.960}  # Jun (6.92% * 12 = 0.830)
+          6: {low: 0.595, mode: 0.686, high: 0.778}  # Jul (5.72% * 12 = 0.686)
+          7: {low: 0.437, mode: 0.654, high: 0.871}  # Aug (5.45% * 12 = 0.654)
+          8: {low: 0.262, mode: 0.716, high: 1.171}  # Sep (5.97% * 12 = 0.716)
+          9: {low: 0.653, mode: 0.940, high: 1.226}  # Oct (7.83% * 12 = 0.940)
+          10: {low: 1.170, mode: 1.220, high: 1.271}  # Nov (10.17% * 12 = 1.220)
+          11: {low: 0.889, mode: 1.559, high: 2.230}  # Dec (12.99% * 12 = 1.559)
     
   service_maintenance_cost_annual:
     kind: stochastic
@@ -146,7 +171,7 @@ variables:
   # =============================================================================
   baling_cost_for_pricing:
     kind: deterministic
-    value: 350  # NOK/tonne - Used ONLY in supplier price negotiations (not an actual P&L cost)
+    value: 440  # NOK/tonne - Used ONLY in supplier price negotiations (not an actual P&L cost)
     # Note: This is the processing deduction that suppliers apply to market prices
     # Actual processing costs are covered by fixed opex (energy, labor, wire, fuel, etc.)
 
@@ -295,13 +320,16 @@ variables:
   sorting_capacity_tonnes_per_hour:
     kind: stochastic
     distribution: normal
-    params: {loc: 15.0, scale: 1.0}  # tonnes/hour
+    params: {loc: 15.0, scale: 1.0}  # tonnes/hour when actively sorting
       
   working_days_per_year:
     kind: stochastic
     distribution: normal
     params: {loc: 240, scale: 10}  # working days/year
       
+  effective_sorting_efficiency:
+    kind: deterministic
+    value: 0.75  # 6 effective sorting hours per 8-hour shift (material handling time)
 
   unforeseen_downtime_percentage:
     kind: stochastic

@@ -153,8 +153,12 @@ def run_monte_carlo(scenario: Scenario, n_iter: int = 1000, seed: Optional[int] 
                             # Regular temporal variables (monthly)
                             period_params[name] = sample_variable(var, period-1)
                 
+                # Calculate supplier prices with current period's temporal variables (mix_price, exchange_rate)
+                # This ensures supplier prices vary monthly with market conditions
+                from .cashflows.operational import calculate_supplier_prices, populate_upstream_aggregates, monthly_revenue, monthly_opex
+                period_params = calculate_supplier_prices(period_params)
+                
                 # Ensure supplier aggregation is calculated for this period
-                from .cashflows.operational import populate_upstream_aggregates, monthly_revenue, monthly_opex
                 period_params = populate_upstream_aggregates(period_params)
                 
                 # Calculate cash flow components for this period
@@ -215,6 +219,16 @@ def run_monte_carlo(scenario: Scenario, n_iter: int = 1000, seed: Optional[int] 
         # Now calculate supplier prices with temporal variables available
         final_params = calculate_supplier_prices(final_period_params)
         final_params = populate_upstream_aggregates(final_params)
+        
+        # Fix energy_cost_annual: store the true annual cost (cycle value), not monthly-annualized rate
+        # The cycle value represents the true annual energy cost with yearly price variation
+        if 'energy_cost_annual' in scenario.variables:
+            energy_var = scenario.variables['energy_cost_annual']
+            if energy_var.composite and 'cycle' in energy_var.components:
+                # Get the yearly cycle value for the current year
+                energy_cycle_key = f"energy_cost_annual_year_{current_year}"
+                if energy_cycle_key in yearly_cycles:
+                    final_params['energy_cost_annual'] = yearly_cycles[energy_cycle_key]
         
         # Store results with base parameters and cash flow time series
         result_dict = {

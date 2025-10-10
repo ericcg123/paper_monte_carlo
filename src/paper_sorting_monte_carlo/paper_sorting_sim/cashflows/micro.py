@@ -57,7 +57,7 @@ def labor_cost_monthly(params: dict, period: int) -> float:
         
         # Apply volume growth trend to get current period's volume
         year = (period - 1) // 12 if period > 0 else 0
-        volume_growth_rate = params.get("revenue_growth", 0.0)
+        volume_growth_rate = params.get("volume_growth_rate", 0.0)
         volume_growth_factor = (1 + volume_growth_rate) ** year
         current_annual_volume = annual_volume * volume_growth_factor
         
