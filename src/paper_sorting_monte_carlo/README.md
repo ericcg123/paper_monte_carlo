@@ -95,10 +95,17 @@ All processing costs are included in fixed opex - they do NOT scale per tonne:
   - Formula: `supplier_price = mix_market_price - baling_cost_for_pricing`
   - Actual processing costs are covered by fixed opex above
 
-#### **Financial Parameters**
-- **Capacity constraints**: Base weekday capacity + Saturday overflow work (if enabled)
+#### **Operational Constraints**
+- **Sorting capacity**: 8-15 tonnes/hour (when actively sorting)
+- **Effective sorting efficiency**: 75% (6 effective hours per 8-hour shift)
+  - Time spent handling sorted material reduces active sorting time
+  - Labor costs incurred for full 8-hour shifts
+- **Unforeseen downtime**: 2-25% (equipment failures, maintenance)
+- **Capacity management**: Base weekday capacity + Saturday overflow work (if enabled)
   - Overflow material bypasses sorting, sold directly as mix
   - Saturday shifts (1-4 per month) add processing capacity when overflow detected
+
+#### **Financial Parameters**
 - **Corporate tax**: 22% on EBIT with depreciation tax shield (20% declining balance)
 - **Volume trends**: Automatically affect material costs (not fixed opex)
 

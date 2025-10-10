@@ -318,22 +318,25 @@ def calculate_saturday_capacity(params: dict) -> float:
         Additional monthly capacity in tonnes from Saturday shifts
         
     Logic:
-        Saturday capacity = throughput × 8 hours × frequency × uptime
+        Saturday capacity = throughput × 8 hours × frequency × uptime × sorting efficiency
         where frequency is the number of Saturdays worked per month when overflow occurs
     """
     tonnes_per_hour = params["sorting_capacity_tonnes_per_hour"]
     downtime_pct = params["unforeseen_downtime_percentage"]
     saturday_frequency = params.get("saturday_work_frequency_when_overflow", 2)
+    sorting_efficiency = params.get("effective_sorting_efficiency", 1.0)
     
     STANDARD_SHIFT_HOURS = 8.0
     effective_uptime = 1 - downtime_pct
     
-    # Saturday capacity: 8 hours per Saturday × frequency per month × throughput × uptime
+    # Saturday capacity: 8 hours per Saturday × frequency × throughput × uptime × efficiency
+    # Efficiency accounts for time spent handling sorted material (6 effective hours per 8-hour shift)
     monthly_saturday_capacity = (
         tonnes_per_hour * 
         STANDARD_SHIFT_HOURS * 
         saturday_frequency * 
-        effective_uptime
+        effective_uptime * 
+        sorting_efficiency
     )
     
     return monthly_saturday_capacity
@@ -367,6 +370,7 @@ def calculate_monthly_sorting_capacity(params: dict) -> float:
     tonnes_per_hour = params["sorting_capacity_tonnes_per_hour"]
     days_per_year = params["working_days_per_year"]
     downtime_pct = params["unforeseen_downtime_percentage"]
+    sorting_efficiency = params.get("effective_sorting_efficiency", 1.0)
     
     # Count active shifts (shifts with at least one worker)
     shift_1_workers = params.get("shift_1_workers", 0)
@@ -392,14 +396,21 @@ def calculate_monthly_sorting_capacity(params: dict) -> float:
     # Calculate annual operating hours with staffing
     annual_operating_hours = daily_operating_hours * days_per_year
     
-    # Equipment capacity: tonnes/hour × operating hours × uptime
+    # Equipment capacity: tonnes/hour × operating hours × uptime × sorting efficiency
+    # Sorting efficiency accounts for time spent handling sorted material:
+    # - 0.75 = 6 effective sorting hours per 8-hour shift (2 hours handling material)
     # All variability in capacity now comes from:
     # - tonnes_per_hour (equipment throughput varies)
     # - days_per_year (operational days varies)  
     # - downtime_pct (equipment availability varies)
-    # NOT from variable shift lengths
+    # - sorting_efficiency (operational time allocation)
     effective_uptime = 1 - downtime_pct
-    annual_equipment_capacity = tonnes_per_hour * annual_operating_hours * effective_uptime
+    annual_equipment_capacity = (
+        tonnes_per_hour * 
+        annual_operating_hours * 
+        effective_uptime * 
+        sorting_efficiency
+    )
     
     # Convert to monthly capacity
     monthly_capacity = annual_equipment_capacity / 12

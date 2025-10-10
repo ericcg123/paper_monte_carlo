@@ -310,13 +310,16 @@ variables:
   sorting_capacity_tonnes_per_hour:
     kind: stochastic
     distribution: normal
-    params: {loc: 8.0, scale: 1.0}  # tonnes/hour
+    params: {loc: 8.0, scale: 1.0}  # tonnes/hour when actively sorting
       
   working_days_per_year:
     kind: stochastic
     distribution: normal
     params: {loc: 240, scale: 5}  # working days/year
       
+  effective_sorting_efficiency:
+    kind: deterministic
+    value: 0.75  # 6 effective sorting hours per 8-hour shift (material handling time)
 
   unforeseen_downtime_percentage:
     kind: stochastic
