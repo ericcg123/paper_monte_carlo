@@ -13,7 +13,8 @@ This project models the financial performance of paper sorting facilities under 
 - **Physically Consistent Yields**: Dirichlet distribution ensures yields sum to exactly 100%
 - **Hierarchical Cash Flow Modeling**: Three-tier architecture (Financial → Operational → Micro)
 - **Currency Risk Modeling**: EUR/NOK exchange rate fluctuations
-- **Volume Trend Modeling**: Support for growing or declining volumes over time
+- **Volume Trend Modeling**: Support for growing or declining volumes over time via `volume_growth_rate`
+- **Dynamic Supplier Pricing**: Upstream prices vary monthly with market conditions (EUWID index)
 - **Robust Terminal Value**: Multi-year averaging reduces sensitivity to single-year volatility
 - **Smart IRR Calculation**: Only calculated for investment scenarios (capex ≥ 100k NOK)
 - **Comprehensive Analysis**: NPV, IRR, probability distributions, and supplier breakdowns
@@ -44,14 +45,14 @@ This project models the financial performance of paper sorting facilities under 
   - **New Facility Example**: 5 suppliers (adds IVAR for increased volume)
 - **Volume Variability**: Typically 5% normal distribution per supplier
 - **Pricing Mechanisms**: 
-  - **Dynamic pricing**: Based on market conditions (mix_price × exchange_rate - baling_cost)
+  - **Dynamic pricing**: Varies monthly with EUWID index (mix_price × exchange_rate - baling_cost)
   - **Fixed pricing**: Deterministic contract prices (e.g., 200 NOK/t)
   - **Note**: Negative prices possible (tipping fees during low market conditions)
 
 ### **Input Processing**
 - Mixed waste paper from multiple suppliers (volume varies by scenario)
 - **Volume Trends**: Support for growing or declining volumes
-  - Parameter: `revenue_growth` (despite name, applies to volumes not prices)
+  - Parameter: `volume_growth_rate` (annual growth/decline in incoming tonnage)
   - Example: -4% annual decline in status quo scenario
   - Automatically affects both revenue and variable opex
 - Sorting into high-value fractions using **Dirichlet distribution** (ensures 100% total):
@@ -95,7 +96,9 @@ All processing costs are included in fixed opex - they do NOT scale per tonne:
   - Actual processing costs are covered by fixed opex above
 
 #### **Financial Parameters**
-- **Capacity constraints**: Overflow material bypasses sorting, sold directly as mix
+- **Capacity constraints**: Base weekday capacity + Saturday overflow work (if enabled)
+  - Overflow material bypasses sorting, sold directly as mix
+  - Saturday shifts (1-4 per month) add processing capacity when overflow detected
 - **Corporate tax**: 22% on EBIT with depreciation tax shield (20% declining balance)
 - **Volume trends**: Automatically affect material costs (not fixed opex)
 

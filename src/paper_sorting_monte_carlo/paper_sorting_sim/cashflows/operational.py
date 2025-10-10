@@ -156,12 +156,12 @@ def monthly_revenue(params: dict, period: int) -> float:
         6. All overflow goes to mix (lowest value)
         7. Calculate revenue from all fractions
         
-    Note on revenue_growth parameter:
-        Despite the name, this parameter models VOLUME GROWTH (more/less paper processed),
-        not price inflation. It applies a trend to the upstream volume over time:
-        volume_year_n = base_volume * (1 + revenue_growth)^n
+    Note on volume_growth_rate parameter:
+        This parameter models volume trends (increase/decrease in paper processed over time).
+        It applies a growth/decline factor to the upstream volume:
+        volume_year_n = base_volume * (1 + volume_growth_rate)^n
         
-        Example: revenue_growth = -0.04 means 4% annual volume decline (status quo scenario)
+        Example: volume_growth_rate = -0.04 means 4% annual volume decline
         
         Price changes are modeled separately through temporal price variables (deink_price, occ_price, mix_price).
     """
@@ -175,16 +175,28 @@ def monthly_revenue(params: dict, period: int) -> float:
     annual_volume_base = params["upstream_volume"]  # tonnes/year at year 0
     
     # Apply volume growth trend (can be positive growth or negative decline)
-    volume_growth_rate = params.get("revenue_growth", 0.0)
+    volume_growth_rate = params.get("volume_growth_rate", 0.0)
     volume_growth_factor = (1 + volume_growth_rate) ** year
     annual_volume = annual_volume_base * volume_growth_factor
     
     # Monthly incoming volume
     monthly_incoming = annual_volume / 12  # tonnes/month
     
-    # Calculate sorting capacity and split volume
-    sorting_capacity = calculate_monthly_sorting_capacity(params)
-    sorted_volume, overflow_volume = split_volume_by_capacity(monthly_incoming, sorting_capacity)
+    # Calculate base weekday sorting capacity
+    base_capacity = calculate_monthly_sorting_capacity(params)
+    
+    # Check for overflow and add Saturday capacity if needed
+    saturday_enabled = params.get("enable_saturday_overflow_work", 0)
+    if saturday_enabled and monthly_incoming > base_capacity:
+        # Overflow detected - add Saturday capacity
+        saturday_capacity = calculate_saturday_capacity(params)
+        total_capacity = base_capacity + saturday_capacity
+    else:
+        # No overflow or Saturday work disabled
+        total_capacity = base_capacity
+    
+    # Split volume by final capacity (including Saturday if triggered)
+    sorted_volume, overflow_volume = split_volume_by_capacity(monthly_incoming, total_capacity)
     
     # Calculate output volumes for each fraction from SORTED volume only
     deink_volume = sorted_volume * params["deink_yield"]
@@ -282,7 +294,7 @@ def monthly_variable_opex_detailed(params: dict, period: int) -> float:
     year = period // 12
     
     # Apply volume growth trend to incoming volume (same as in revenue calculation)
-    volume_growth_rate = params.get("revenue_growth", 0.0)
+    volume_growth_rate = params.get("volume_growth_rate", 0.0)
     volume_growth_factor = (1 + volume_growth_rate) ** year
     annual_volume = params["upstream_volume"] * volume_growth_factor
     
@@ -296,30 +308,60 @@ def monthly_variable_opex_detailed(params: dict, period: int) -> float:
     return upstream_material_cost
 
 
-def calculate_monthly_sorting_capacity(params: dict) -> float:
-    """Calculate maximum monthly sorting capacity constrained by BOTH equipment and staffing.
+def calculate_saturday_capacity(params: dict) -> float:
+    """Calculate additional monthly capacity from Saturday overflow work.
     
-    Capacity is limited by whichever is smaller:
-    1. Equipment capacity (physical sorting line throughput)
-    2. Staffing capacity (available labor hours to operate equipment)
+    Args:
+        params: Dictionary with capacity and Saturday work parameters
+    
+    Returns:
+        Additional monthly capacity in tonnes from Saturday shifts
+        
+    Logic:
+        Saturday capacity = throughput × 8 hours × frequency × uptime
+        where frequency is the number of Saturdays worked per month when overflow occurs
+    """
+    tonnes_per_hour = params["sorting_capacity_tonnes_per_hour"]
+    downtime_pct = params["unforeseen_downtime_percentage"]
+    saturday_frequency = params.get("saturday_work_frequency_when_overflow", 2)
+    
+    STANDARD_SHIFT_HOURS = 8.0
+    effective_uptime = 1 - downtime_pct
+    
+    # Saturday capacity: 8 hours per Saturday × frequency per month × throughput × uptime
+    monthly_saturday_capacity = (
+        tonnes_per_hour * 
+        STANDARD_SHIFT_HOURS * 
+        saturday_frequency * 
+        effective_uptime
+    )
+    
+    return monthly_saturday_capacity
+
+
+def calculate_monthly_sorting_capacity(params: dict) -> float:
+    """Calculate base monthly sorting capacity from weekday operations.
+    
+    This calculates the capacity available from regular weekday operations only.
+    Saturday overflow capacity is calculated separately and added when needed.
     
     Args:
         params: Dictionary with sorting_capacity_tonnes_per_hour, working_days_per_year,
-                working_hours_per_day, unforeseen_downtime_percentage, and shift staffing
+                unforeseen_downtime_percentage, and shift staffing parameters
     
     Returns:
-        Maximum monthly sorting capacity in tonnes (constrained by equipment OR staffing)
+        Base monthly sorting capacity in tonnes from weekday operations
         
     Logic:
         1. Count active shifts (shifts with workers > 0)
-        2. Calculate staffing hours = hours_per_day × active_shifts
-        3. Calculate equipment capacity with downtime
-        4. Return minimum of equipment and staffing capacity
+        2. Calculate daily operating hours: 8 hours × active_shifts
+        3. Calculate annual capacity: throughput × hours × days × uptime
+        4. Convert to monthly capacity
         
     Note:
         - If no shifts are staffed, capacity = 0
-        - Adding shifts increases operating hours (and thus capacity)
-        - Saturday work can add additional capacity when overflow occurs
+        - Each shift is a standard 8-hour shift
+        - Adding shifts increases daily operating hours proportionally
         - Unforeseen downtime reduces equipment availability
     """
     tonnes_per_hour = params["sorting_capacity_tonnes_per_hour"]

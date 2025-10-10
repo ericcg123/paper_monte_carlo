@@ -153,8 +153,12 @@ def run_monte_carlo(scenario: Scenario, n_iter: int = 1000, seed: Optional[int] 
                             # Regular temporal variables (monthly)
                             period_params[name] = sample_variable(var, period-1)
                 
+                # Calculate supplier prices with current period's temporal variables (mix_price, exchange_rate)
+                # This ensures supplier prices vary monthly with market conditions
+                from .cashflows.operational import calculate_supplier_prices, populate_upstream_aggregates, monthly_revenue, monthly_opex
+                period_params = calculate_supplier_prices(period_params)
+                
                 # Ensure supplier aggregation is calculated for this period
-                from .cashflows.operational import populate_upstream_aggregates, monthly_revenue, monthly_opex
                 period_params = populate_upstream_aggregates(period_params)
                 
                 # Calculate cash flow components for this period
