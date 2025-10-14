@@ -526,11 +526,18 @@ def analyze_temporal_variables(scenario, df, sample_size=200):
                 for _ in range(sample_iterations):
                     try:
                         value = sample_variable(var, month)
+                        # Convert annual costs to monthly for plotting
+                        if var_name.endswith('_annual'):
+                            value = value / 12
                         month_samples.append(value)
                     except:
                         # If sampling fails, use the mean from df
                         if var_name in df.columns:
-                            month_samples.append(df[var_name].mean())
+                            fallback_value = df[var_name].mean()
+                            # Convert annual costs to monthly for plotting
+                            if var_name.endswith('_annual'):
+                                fallback_value = fallback_value / 12
+                            month_samples.append(fallback_value)
                         else:
                             month_samples.append(0)
                 
