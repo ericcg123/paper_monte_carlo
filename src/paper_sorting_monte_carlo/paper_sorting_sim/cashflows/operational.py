@@ -253,13 +253,14 @@ def monthly_opex(params: dict, period: int) -> float:
     monthly_variable_opex = monthly_variable_opex_detailed(params, period)
     
     # Fixed opex: Sum of itemized annual costs, converted to monthly
-    # Itemized categories: energy, service & maintenance, fuel, baling wire, insurance
+    # Itemized categories: energy, service & maintenance, fuel, baling wire, insurance, administrative
     annual_fixed_costs = (
         params.get("energy_cost_annual", 0) +
         params.get("service_maintenance_cost_annual", 0) +
         params.get("fuel_cost_annual", 0) +
         params.get("baling_wire_cost_annual", 0) +
-        params.get("insurance_cost_annual", 0)
+        params.get("insurance_cost_annual", 0) +
+        params.get("administrative_cost_annual", 0)
     )
     monthly_fixed_opex = annual_fixed_costs / 12
     

@@ -74,6 +74,11 @@ variables:
     distribution: normal
     params: {loc: 500000, scale: 40000}  # NOK per year (facility and equipment insurance)
 
+  administrative_cost_annual:
+    kind: stochastic
+    distribution: normal
+    params: {loc: 245000, scale: 18000}  # NOK per year (office overhead, management, accounting, IT)
+
   # =============================================================================
   # LABOR COSTS - TWO-SHIFT STRUCTURE FOR BALING ONLY
   # =============================================================================
