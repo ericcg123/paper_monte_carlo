@@ -12,7 +12,7 @@ variables:
   capex:
     kind: stochastic
     distribution: normal
-    params: {loc: 0, scale: 0} 
+    params: {loc: 3000000, scale: 150000} 
     
   volume_growth_rate:
     kind: stochastic
@@ -86,7 +86,7 @@ variables:
     
   shift_2_workers:
     kind: deterministic
-    value: 0  # Evening shift (not operating in status quo)
+    value: 2  # Evening shift (not operating in status quo)
     
   shift_3_workers:
     kind: deterministic
@@ -98,7 +98,7 @@ variables:
     
   saturday_shift_workers:
     kind: deterministic
-    value: 2  # Reduced crew for overflow processing
+    value: 0  # Reduced crew for overflow processing
     
   saturday_work_frequency_when_overflow:
     kind: stochastic
@@ -315,7 +315,7 @@ variables:
   sorting_capacity_tonnes_per_hour:
     kind: stochastic
     distribution: normal
-    params: {loc: 8.0, scale: 1.0}  # tonnes/hour when actively sorting
+    params: {loc: 7.0, scale: 1.0}  # tonnes/hour when actively sorting
       
   working_days_per_year:
     kind: stochastic
