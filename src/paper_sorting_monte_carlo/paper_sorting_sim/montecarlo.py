@@ -87,21 +87,46 @@ def run_monte_carlo(scenario: Scenario, n_iter: int = 1000, seed: Optional[int] 
             occ_var = scenario.variables['occ_yield']
             beverage_var = scenario.variables['beverage_carton_yield']
             
-            # Extract means from the distribution parameters
-            deink_mean = deink_var.params.get('loc', 0.34)
-            occ_mean = occ_var.params.get('loc', 0.11)
-            beverage_mean = beverage_var.params.get('loc', 0.03)
-            
-            # Sample yields jointly (ensures they sum to 1.0)
-            deink_yield, occ_yield, beverage_yield, mix_yield = sample_dirichlet_yields(
-                deink_mean, occ_mean, beverage_mean, concentration=500.0
+            # Check if all yields are deterministic (e.g., baling-only with no sorting)
+            all_deterministic = (
+                deink_var.kind == 'deterministic' and 
+                occ_var.kind == 'deterministic' and 
+                beverage_var.kind == 'deterministic'
             )
             
-            # Store sampled yields in base_params
-            base_params['deink_yield'] = deink_yield
-            base_params['occ_yield'] = occ_yield
-            base_params['beverage_carton_yield'] = beverage_yield
-            # Note: mix_yield is calculated in operational.py, but we could store it for reference
+            if all_deterministic:
+                # Use exact deterministic values (bypass Dirichlet sampling)
+                base_params['deink_yield'] = deink_var.value
+                base_params['occ_yield'] = occ_var.value
+                base_params['beverage_carton_yield'] = beverage_var.value
+            else:
+                # Extract means from the variable definitions (handle both stochastic and deterministic)
+                # For deterministic variables, use the 'value' field; for stochastic, use 'loc' from params
+                if deink_var.kind == 'deterministic':
+                    deink_mean = deink_var.value
+                else:
+                    deink_mean = deink_var.params.get('loc', 0.34)
+                
+                if occ_var.kind == 'deterministic':
+                    occ_mean = occ_var.value
+                else:
+                    occ_mean = occ_var.params.get('loc', 0.11)
+                
+                if beverage_var.kind == 'deterministic':
+                    beverage_mean = beverage_var.value
+                else:
+                    beverage_mean = beverage_var.params.get('loc', 0.03)
+                
+                # Sample yields jointly (ensures they sum to 1.0)
+                deink_yield, occ_yield, beverage_yield, mix_yield = sample_dirichlet_yields(
+                    deink_mean, occ_mean, beverage_mean, concentration=500.0
+                )
+                
+                # Store sampled yields in base_params
+                base_params['deink_yield'] = deink_yield
+                base_params['occ_yield'] = occ_yield
+                base_params['beverage_carton_yield'] = beverage_yield
+                # Note: mix_yield is calculated in operational.py, but we could store it for reference
         
         # Calculate supplier prices after sampling base variables
         from .cashflows.operational import calculate_supplier_prices
