@@ -70,7 +70,7 @@ variables:
   insurance_cost_annual:
     kind: stochastic
     distribution: normal
-    params: {loc: 500000, scale: 40000}  # NOK per year (facility and equipment insurance)
+    params: {loc: 1000000, scale: 40000}  # NOK per year (facility and equipment insurance)
 
   # =============================================================================
   # LABOR COSTS - SHIFT-BASED STRUCTURE
@@ -315,7 +315,7 @@ variables:
   working_days_per_year:
     kind: stochastic
     distribution: normal
-    params: {loc: 240, scale: 5}  # working days/year
+    params: {loc: 240, scale: 3}  # working days/year
       
   effective_sorting_efficiency:
     kind: deterministic
