@@ -6,6 +6,68 @@ into monthly revenue and monthly opex. These sit between the micro-level
 functions and the top-level financial free cash flow.
 """
 
+def calculate_mean_future_deink_price(scenario, yearly_cycle_value, 
+                                      current_period, total_periods, 
+                                      exchange_rate):
+    """Calculate mean expected deink price for all remaining months.
+    
+    Uses mean (average) of seasonal indices across remaining months.
+    This provides a statistical expectation of future prices to guide
+    storage decisions.
+    
+    Args:
+        scenario: Scenario object with deink_price variable definition
+        yearly_cycle_value: The yearly cycle value for this iteration
+        current_period: Current month (0-based, operational periods)
+        total_periods: Total simulation periods
+        exchange_rate: EUR/NOK exchange rate
+        
+    Returns:
+        float: Mean expected deink price (NOK/tonne) across remaining months
+        
+    Note:
+        - If no months remain (current_period >= total_periods-1), returns 0
+        - Uses mode values from seasonal index schedule
+        - Combines with yearly cycle: mean_price = cycle * mean(modes) * exchange_rate
+    """
+    # If we're at or past the last period, no future months exist
+    if current_period >= total_periods - 1:
+        return 0.0
+    
+    # Get deink_price variable from scenario
+    if 'deink_price' not in scenario.variables:
+        return 0.0
+    
+    deink_price_var = scenario.variables['deink_price']
+    
+    # Extract season_index component
+    if not deink_price_var.composite or not deink_price_var.components:
+        return 0.0
+    
+    season_index_var = deink_price_var.components.get('season_index')
+    if not season_index_var or not season_index_var.schedule:
+        return 0.0
+    
+    # Collect mode values for all remaining months
+    mode_values = []
+    for future_period in range(current_period + 1, total_periods):
+        month = future_period % 12
+        if month in season_index_var.schedule:
+            month_params = season_index_var.schedule[month]
+            mode = month_params.get('mode', 1.0)
+            mode_values.append(mode)
+    
+    # Calculate mean of mode values
+    if not mode_values:
+        return 0.0
+    
+    mean_seasonal_index = sum(mode_values) / len(mode_values)
+    
+    # Combine with yearly cycle and exchange rate
+    mean_price_nok = yearly_cycle_value * mean_seasonal_index * exchange_rate
+    
+    return mean_price_nok
+
 def calculate_total_upstream_volume(params: dict) -> float:
     """Calculate total upstream volume from all suppliers dynamically.
     
@@ -135,17 +197,26 @@ def populate_upstream_aggregates(params: dict) -> dict:
     
     return updated_params
 
-def monthly_revenue(params: dict, period: int) -> float:
-    """Calculate monthly revenue from sorted paper fractions with capacity constraints in NOK.
+def monthly_revenue(params: dict, period: int, deink_inventory: float = 0.0,
+                   scenario = None, deink_yearly_cycle: float = None,
+                   total_periods: int = None) -> tuple:
+    """Calculate monthly revenue from sorted paper fractions with capacity constraints and storage in NOK.
 
     Args:
         params: Dictionary with supplier volumes/prices, yields (%), 
                downstream prices (EUR/tonne for deink/occ/mix, NOK/tonne for beverage carton),
                eur_nok_exchange_rate (NOK per EUR), and capacity parameters
         period: Month index (0-based, where 0 = first operational month)
+        deink_inventory: Current deink inventory in tonnes (default: 0.0)
+        scenario: Scenario object for calculating expected future prices (optional)
+        deink_yearly_cycle: Yearly cycle value for deink price (optional)
+        total_periods: Total simulation periods (optional)
 
     Returns:
-        Monthly revenue in NOK from all paper fractions (EUR prices converted to NOK)
+        Tuple of (revenue, new_inventory, storage_stats):
+        - revenue: Monthly revenue in NOK from all paper fractions
+        - new_inventory: Updated deink inventory in tonnes
+        - storage_stats: Dict with storage decision information
         
     Logic:
         1. Aggregate supplier data to get total upstream volume
@@ -214,19 +285,96 @@ def monthly_revenue(params: dict, period: int) -> float:
     # Calculate revenue for each fraction (convert EUR prices to NOK)
     exchange_rate = params["eur_nok_exchange_rate"]  # NOK per EUR
     
-    # High-value fractions (only from sorted volume)
-    deink_revenue = deink_volume * (params["deink_price"] * exchange_rate)
+    # =============================================================================
+    # STORAGE LOGIC FOR DEINK FRACTION
+    # =============================================================================
+    storage_capacity = params.get("storage_capacity_tonnes", 0)
+    storage_cost_per_tonne = params.get("storage_cost_per_tonne_per_month", 0)
+    current_deink_price = params["deink_price"] * exchange_rate
+    
+    # Initialize storage stats
+    storage_stats = {
+        "deink_stored_tonnes": 0.0,
+        "deink_sold_tonnes": 0.0,
+        "storage_cost_incurred": 0.0,
+        "storage_decision": "sell",
+        "price_differential": 0.0,
+        "current_deink_price": current_deink_price,
+        "mean_future_deink_price": 0.0,
+    }
+    
+    # Storage logic only applies if capacity > 0 and we have the required context
+    if storage_capacity > 0 and scenario is not None and deink_yearly_cycle is not None and total_periods is not None:
+        # Calculate mean expected future price
+        mean_future_price = calculate_mean_future_deink_price(
+            scenario, deink_yearly_cycle, period, total_periods, exchange_rate
+        )
+        
+        storage_stats["mean_future_deink_price"] = mean_future_price
+        storage_stats["price_differential"] = mean_future_price - current_deink_price
+        
+        # Determine if we're in the final period (must sell everything)
+        is_final_period = (period >= total_periods - 1)
+        
+        # Storage decision logic
+        if is_final_period:
+            # Final period: force-sell all inventory + current production
+            deink_sold = deink_volume + deink_inventory
+            deink_revenue = deink_sold * current_deink_price
+            new_inventory = 0.0
+            storage_stats["storage_decision"] = "force_sell_final"
+            storage_stats["deink_sold_tonnes"] = deink_sold
+        else:
+            # Check if we should store based on price expectations
+            should_store = (current_deink_price < mean_future_price) and (deink_inventory < storage_capacity)
+            
+            if should_store:
+                # STORE: Add current production to inventory
+                space_available = storage_capacity - deink_inventory
+                amount_to_store = min(deink_volume, space_available)
+                amount_to_sell = deink_volume - amount_to_store
+                
+                new_inventory = deink_inventory + amount_to_store
+                deink_revenue = amount_to_sell * current_deink_price
+                
+                storage_stats["storage_decision"] = "store"
+                storage_stats["deink_stored_tonnes"] = amount_to_store
+                storage_stats["deink_sold_tonnes"] = amount_to_sell
+            else:
+                # SELL: Sell current production + stored inventory
+                deink_sold = deink_volume + deink_inventory
+                deink_revenue = deink_sold * current_deink_price
+                new_inventory = 0.0
+                
+                storage_stats["storage_decision"] = "sell"
+                storage_stats["deink_sold_tonnes"] = deink_sold
+        
+        # Apply storage costs to any inventory held at end of period
+        storage_cost = new_inventory * storage_cost_per_tonne
+        storage_stats["storage_cost_incurred"] = storage_cost
+    else:
+        # Storage disabled or missing context - sell everything normally
+        deink_revenue = deink_volume * current_deink_price
+        new_inventory = deink_inventory  # Carry forward (shouldn't have any if disabled)
+        storage_stats["deink_sold_tonnes"] = deink_volume
+    
+    # =============================================================================
+    # OTHER FRACTIONS (no storage)
+    # =============================================================================
     occ_revenue = occ_volume * (params["occ_price"] * exchange_rate)
     beverage_revenue = beverage_volume * params["beverage_carton_price"]
     
     # Mix revenue (from both sorted residual and overflow)
     mix_revenue = total_mix_volume * (params["mix_price"] * exchange_rate)
     
-    # Total revenue from all fractions
+    # Total revenue from all fractions (deink revenue includes storage logic)
     # Note: Volume growth is already applied above, so no need to apply it again here
     total_revenue = deink_revenue + occ_revenue + beverage_revenue + mix_revenue
     
-    return total_revenue
+    # Subtract storage costs from total revenue
+    total_revenue -= storage_stats["storage_cost_incurred"]
+    
+    return total_revenue, new_inventory, storage_stats
 
 def monthly_opex(params: dict, period: int) -> float:
     """Calculate total monthly operating expenses in NOK.

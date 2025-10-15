@@ -31,12 +31,14 @@ def monthly_depreciation(capex: float, depreciation_rate: float, operational_yea
     # Convert to monthly
     return annual_depreciation / 12
 
-def free_cashflow(params: dict, period: int) -> float:
+def free_cashflow(params: dict, period: int, revenue: float = None, opex: float = None) -> float:
     """Compute free cash flow using proper EBITDA → EBIT → Tax → FCF sequence.
 
     Args:
         params: Dictionary with capex (NOK), depreciation_rate, tax_rate, plus operational parameters
         period: Month index (0 = capex month, 1+ = operational months)
+        revenue: Pre-calculated monthly revenue (optional, will calculate if not provided)
+        opex: Pre-calculated monthly opex (optional, will calculate if not provided)
 
     Returns:
         Free cash flow for the given month in NOK
@@ -56,8 +58,16 @@ def free_cashflow(params: dict, period: int) -> float:
         return -params["capex"]
 
     # Step 1: Calculate EBITDA (Earnings Before Interest, Tax, Depreciation, Amortization)
-    revenue = monthly_revenue(params, period)
-    opex = monthly_opex(params, period)
+    # Use provided revenue/opex if available, otherwise calculate (for backward compatibility)
+    if revenue is None or opex is None:
+        # Note: monthly_revenue now returns tuple (revenue, inventory, stats)
+        revenue_result = monthly_revenue(params, period)
+        if isinstance(revenue_result, tuple):
+            revenue = revenue_result[0]
+        else:
+            revenue = revenue_result
+        opex = monthly_opex(params, period)
+    
     ebitda = revenue - opex
 
     # Step 2: Calculate depreciation expense for tax purposes

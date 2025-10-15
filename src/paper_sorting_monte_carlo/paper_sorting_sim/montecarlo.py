@@ -149,6 +149,10 @@ def run_monte_carlo(scenario: Scenario, n_iter: int = 1000, seed: Optional[int] 
         opex_list = []     # Store monthly opex for time series analysis
         terminal_fcf_values = []  # Store final years FCF for terminal value calculation
         
+        # Initialize storage tracking for deink fraction
+        deink_inventory = 0.0  # Current inventory in tonnes
+        storage_decisions = []  # Track storage stats per period
+        
         # Calculate the range for terminal value averaging (last 2-3 years for stability)
         terminal_lookback_years = min(3, scenario.years)  # Use 3 years or all available
         terminal_start_period = (scenario.years - terminal_lookback_years) * 12 + 1  # First month of lookback period
@@ -186,10 +190,20 @@ def run_monte_carlo(scenario: Scenario, n_iter: int = 1000, seed: Optional[int] 
                 # Ensure supplier aggregation is calculated for this period
                 period_params = populate_upstream_aggregates(period_params)
                 
+                # Get deink yearly cycle for storage decision (if available)
+                deink_cycle_key = f"deink_price_year_{current_year}"
+                deink_yearly_cycle = yearly_cycles.get(deink_cycle_key, None)
+                
                 # Calculate cash flow components for this period
-                revenue = monthly_revenue(period_params, period)
+                revenue, new_inventory, storage_stats = monthly_revenue(
+                    period_params, period, deink_inventory, 
+                    scenario, deink_yearly_cycle, total_periods
+                )
+                deink_inventory = new_inventory
+                storage_decisions.append(storage_stats)
+                
                 opex = monthly_opex(period_params, period)
-                cf = financial.free_cashflow(period_params, period)
+                cf = financial.free_cashflow(period_params, period, revenue, opex)
                 
                 # Store all components
                 cashflows_list.append(cf)
@@ -267,6 +281,7 @@ def run_monte_carlo(scenario: Scenario, n_iter: int = 1000, seed: Optional[int] 
             "monthly_cashflows": cashflows_list,  # Store monthly cash flows for time series analysis
             "monthly_revenues": revenue_list,     # Store monthly revenues for time series analysis
             "monthly_opex": opex_list,           # Store monthly opex for time series analysis
+            "storage_decisions": storage_decisions,  # Store storage decision stats per period
             **final_params  # Include aggregated upstream values in results
         }
         

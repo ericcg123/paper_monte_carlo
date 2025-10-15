@@ -341,3 +341,14 @@ variables:
   terminal_growth_rate:
     kind: deterministic
     value: 0.00  # Annual growth rate for terminal period
+
+  # =============================================================================
+  # STORAGE PARAMETERS
+  # =============================================================================
+  storage_capacity_tonnes:
+    kind: deterministic
+    value: 0  # Storage capacity in tonnes (0 = disabled)
+    
+  storage_cost_per_tonne_per_month:
+    kind: deterministic
+    value: 0  # NOK per tonne per month (storage costs)
