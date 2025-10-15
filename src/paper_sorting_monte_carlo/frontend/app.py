@@ -75,7 +75,8 @@ def init_session_state():
         st.session_state.results_df = None
         st.session_state.results_list = None
         st.session_state.scenario_metadata = {}
-        st.session_state.loaded_scenario = None
+        st.session_state.loaded_scenario_name = None
+        st.session_state.loaded_scenario = None  # Scenario-objektet
         st.session_state.suppliers = []
 
 
@@ -247,9 +248,10 @@ def render_configuration_tab():
             scenario_path = scenarios[selected_scenario]
             
             # Last scenario ved endring
-            if st.session_state.loaded_scenario != selected_scenario:
-                st.session_state.loaded_scenario = selected_scenario
+            if st.session_state.get('loaded_scenario_name') != selected_scenario:
                 scenario = load_scenario_cached(scenario_path)
+                st.session_state.loaded_scenario_name = selected_scenario
+                st.session_state.loaded_scenario = scenario  # Lagre scenario-objektet
                 load_scenario_to_params(scenario)
     
     with col2:
@@ -304,9 +306,10 @@ def render_configuration_tab():
     
     with col2:
         if st.button("↺ Nullstill til scenario", use_container_width=True):
-            if st.session_state.loaded_scenario:
-                scenario_path = scenarios[st.session_state.loaded_scenario]
+            if st.session_state.loaded_scenario_name:
+                scenario_path = scenarios[st.session_state.loaded_scenario_name]
                 scenario = load_scenario_cached(scenario_path)
+                st.session_state.loaded_scenario = scenario  # Oppdater scenario-objektet
                 load_scenario_to_params(scenario)
                 st.rerun()
     
@@ -2196,6 +2199,60 @@ def render_storage_analysis(df: pd.DataFrame):
         )
         
         st.plotly_chart(fig, use_container_width=True)
+        
+        # Show underlying seasonal pattern (mode values from YAML)
+        st.write("### 📊 Underliggende Sesonmønster (Historiske Data)")
+        st.write("Dette viser de faste seasonal modes fra YAML (før multiplisering med årlig syklus og valutakurs):")
+        
+        # Extract seasonal pattern directly from scenario if available
+        scenario = st.session_state.get('loaded_scenario')
+        if scenario and 'deink_price' in scenario.variables:
+            deink_var = scenario.variables['deink_price']
+            if deink_var.composite and 'season_index' in deink_var.components:
+                season_var = deink_var.components['season_index']
+                if season_var.schedule:
+                    # Extract modes
+                    seasonal_modes = [season_var.schedule[m]['mode'] for m in range(12)]
+                    
+                    fig_seasonal = go.Figure()
+                    fig_seasonal.add_trace(go.Bar(
+                        x=months_abbr,
+                        y=seasonal_modes,
+                        marker_color=[COLORS['danger'] if m < 1.0 else COLORS['success'] for m in seasonal_modes],
+                        text=[f"{m:.3f}" for m in seasonal_modes],
+                        textposition='outside',
+                        hovertemplate="<b>%{x}</b><br>Seasonal Index: %{y:.3f}<extra></extra>"
+                    ))
+                    
+                    fig_seasonal.add_hline(y=1.0, line_dash="dash", line_color='gray',
+                                          annotation_text="Gjennomsnitt (1.0)")
+                    
+                    fig_seasonal.update_layout(
+                        title="Seasonal Mode Values (fra YAML)",
+                        xaxis_title="Måned",
+                        yaxis_title="Seasonal Index (relativ til årsmiddel)",
+                        height=400,
+                        showlegend=False
+                    )
+                    
+                    st.plotly_chart(fig_seasonal, use_container_width=True)
+                    
+                    # Show statistics
+                    col1, col2, col3 = st.columns(3)
+                    with col1:
+                        st.metric("Min (laveste)", f"{min(seasonal_modes):.3f}", 
+                                 delta=months_abbr[seasonal_modes.index(min(seasonal_modes))])
+                    with col2:
+                        st.metric("Max (høyeste)", f"{max(seasonal_modes):.3f}",
+                                 delta=months_abbr[seasonal_modes.index(max(seasonal_modes))])
+                    with col3:
+                        range_pct = (max(seasonal_modes) - min(seasonal_modes)) / min(seasonal_modes) * 100
+                        st.metric("Sesongvariasjons-range", f"{range_pct:.1f}%")
+                    
+                    st.caption("💡 Seasonal index < 1.0 betyr lavere enn årsmiddel, > 1.0 betyr høyere. "
+                              "Lagerlogikken sammenligner nåværende pris med neste måneds mode.")
+        else:
+            st.info("Ingen sesonmønster tilgjengelig (krever composite deink_price variabel)")
         
         # Sammendragstekst
         st.info("""
