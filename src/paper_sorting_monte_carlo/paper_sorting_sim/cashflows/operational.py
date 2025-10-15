@@ -9,32 +9,38 @@ functions and the top-level financial free cash flow.
 def calculate_mean_future_deink_price(scenario, yearly_cycle_value, 
                                       current_period, total_periods, 
                                       exchange_rate):
-    """Calculate mean expected deink price for near-term future months.
+    """Calculate expected deink price for NEXT month (1-month horizon).
     
-    Uses mean (average) of seasonal indices for the NEXT 6 months only.
-    This provides a near-term expectation of prices to guide storage decisions,
-    avoiding the pitfall of storing indefinitely based on long-term averages.
+    Uses next month's seasonal mode (historical average pattern) to guide
+    storage decisions. Simple market logic: "Should I sell now or wait one month?"
     
     Rationale:
-    - Storage is a SHORT-TERM arbitrage strategy (buy low, sell high soon)
-    - Looking too far ahead (e.g., 10 years) gives misleading signals
-    - Optimal storage horizon: 3-6 months for paper market volatility
+    - Storage is SHORT-TERM arbitrage (hold 1-2 months max)
+    - Compare current sampled price vs next month's typical price
+    - Based on 12 fixed historical monthly averages (seasonal pattern)
+    - Lagre if current < next_month_avg (price expected to rise)
+    - Selge if current >= next_month_avg (take profit now)
+    
+    Example:
+    - Januar: current=1900, next_avg=2100 → LAGRE
+    - Februar: current=2000, next_avg=2200 → LAGRE (delvis)
+    - Mars: current=2300, next_avg=2000 → SELGE (tøm lager)
     
     Args:
         scenario: Scenario object with deink_price variable definition
-        yearly_cycle_value: The yearly cycle value for this iteration
+        yearly_cycle_value: The yearly cycle value for this iteration (stochastic)
         current_period: Current month (0-based, operational periods)
         total_periods: Total simulation periods
         exchange_rate: EUR/NOK exchange rate
         
     Returns:
-        float: Mean expected deink price (NOK/tonne) for next 6 months
+        float: Expected deink price for NEXT month (NOK/tonne)
         
     Note:
-        - If no months remain (current_period >= total_periods-1), returns 0
-        - Uses mode values from seasonal index schedule
-        - Combines with yearly cycle: mean_price = cycle * mean(modes) * exchange_rate
-        - LIMITED TO NEXT 6 MONTHS for realistic storage decisions
+        - Returns 0 if at final period (no next month)
+        - Uses mode from seasonal schedule (deterministic pattern)
+        - Combines with yearly cycle: next_price = cycle × next_month_mode × exchange_rate
+        - 1-MONTH HORIZON for optimal short-term storage decisions
     """
     # If we're at or past the last period, no future months exist
     if current_period >= total_periods - 1:
@@ -54,31 +60,35 @@ def calculate_mean_future_deink_price(scenario, yearly_cycle_value,
     if not season_index_var or not season_index_var.schedule:
         return 0.0
     
-    # CRITICAL FIX: Look ahead only 6 months (realistic storage horizon)
-    # Previous bug: looked at ALL remaining periods (up to 10 years!)
-    # This caused storing for too long, accumulating costs, negative cashflows
-    lookback_horizon = 6  # months
-    end_period = min(current_period + 1 + lookback_horizon, total_periods)
+    # CRITICAL FIX: Look ahead only 1 month (next month's historical average)
+    # Strategy: Compare current price to NEXT month's seasonal pattern
+    # Simple market logic: "Should I sell now or wait until next month?"
+    # 
+    # Previous bugs:
+    # - v1: Looked at ALL remaining periods (10 years!) → stored forever
+    # - v2: Looked at 6 months average → still too long, over-smoothed
+    # 
+    # Optimal: Compare with next month only
+    # - Lagre hvis current < next_month_avg (kort holding)
+    # - Selge hvis current >= next_month_avg (take profit)
     
-    # Collect mode values for next 6 months only
-    mode_values = []
-    for future_period in range(current_period + 1, end_period):
-        month = future_period % 12
-        if month in season_index_var.schedule:
-            month_params = season_index_var.schedule[month]
-            mode = month_params.get('mode', 1.0)
-            mode_values.append(mode)
+    next_period = current_period + 1
+    if next_period >= total_periods:
+        return 0.0  # No future period to compare
     
-    # Calculate mean of mode values
-    if not mode_values:
+    # Get next month's seasonal mode (historical average pattern)
+    next_month = next_period % 12
+    if next_month not in season_index_var.schedule:
         return 0.0
     
-    mean_seasonal_index = sum(mode_values) / len(mode_values)
+    next_month_params = season_index_var.schedule[next_month]
+    next_month_seasonal_index = next_month_params.get('mode', 1.0)
     
     # Combine with yearly cycle and exchange rate
-    mean_price_nok = yearly_cycle_value * mean_seasonal_index * exchange_rate
+    # Uses current iteration's yearly cycle with next month's seasonal pattern
+    next_month_expected_price = yearly_cycle_value * next_month_seasonal_index * exchange_rate
     
-    return mean_price_nok
+    return next_month_expected_price
 
 def calculate_total_upstream_volume(params: dict) -> float:
     """Calculate total upstream volume from all suppliers dynamically.
