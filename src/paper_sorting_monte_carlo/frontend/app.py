@@ -838,41 +838,52 @@ def render_financial_metrics(df: pd.DataFrame):
     
     # NPV vs Terminal Value scatter
     if 'terminal_value' in df.columns:
-        fig.add_trace(
-            go.Scatter(
-                x=df['terminal_value'],
-                y=df['npv'],
-                mode='markers',
-                marker=dict(
-                    size=4,
-                    color=df['npv'],
-                    colorscale='RdYlGn',
-                    showscale=True,
-                    colorbar=dict(title="NPV", x=1.15),
-                    opacity=0.6
+        # Fjern NaN og inf verdier for plotting
+        mask = np.isfinite(df['terminal_value']) & np.isfinite(df['npv'])
+        df_clean = df[mask]
+        
+        if len(df_clean) > 0:
+            fig.add_trace(
+                go.Scatter(
+                    x=df_clean['terminal_value'],
+                    y=df_clean['npv'],
+                    mode='markers',
+                    marker=dict(
+                        size=4,
+                        color=df_clean['npv'],
+                        colorscale='RdYlGn',
+                        showscale=True,
+                        colorbar=dict(title="NPV", x=1.15),
+                        opacity=0.6
+                    ),
+                    hovertemplate="Terminalverdi: %{x:,.0f}<br>NPV: %{y:,.0f}<extra></extra>",
+                    name='NPV vs TV'
                 ),
-                hovertemplate="Terminalverdi: %{x:,.0f}<br>NPV: %{y:,.0f}<extra></extra>",
-                name='NPV vs TV'
-            ),
-            row=1, col=2
-        )
-        
-        # Legg til trendlinje
-        z = np.polyfit(df['terminal_value'], df['npv'], 1)
-        p = np.poly1d(z)
-        x_trend = np.linspace(df['terminal_value'].min(), df['terminal_value'].max(), 100)
-        
-        fig.add_trace(
-            go.Scatter(
-                x=x_trend,
-                y=p(x_trend),
-                mode='lines',
-                line=dict(color='red', dash='dash'),
-                name='Trend',
-                hoverinfo='skip'
-            ),
-            row=1, col=2
-        )
+                row=1, col=2
+            )
+            
+            # Legg til trendlinje (med error handling)
+            try:
+                if len(df_clean) > 10:  # Trenger nok datapunkter
+                    z = np.polyfit(df_clean['terminal_value'], df_clean['npv'], 1)
+                    p = np.poly1d(z)
+                    x_trend = np.linspace(df_clean['terminal_value'].min(), 
+                                         df_clean['terminal_value'].max(), 100)
+                    
+                    fig.add_trace(
+                        go.Scatter(
+                            x=x_trend,
+                            y=p(x_trend),
+                            mode='lines',
+                            line=dict(color='red', dash='dash'),
+                            name='Trend',
+                            hoverinfo='skip'
+                        ),
+                        row=1, col=2
+                    )
+            except (np.linalg.LinAlgError, ValueError):
+                # Hvis trendlinje feiler, fortsett uten den
+                pass
     
     fig.update_xaxes(title_text="NPV (NOK)", row=1, col=1)
     fig.update_yaxes(title_text="Frekvens", row=1, col=1)
@@ -927,149 +938,154 @@ def render_cashflow_analysis(df: pd.DataFrame):
         st.warning("Kontantstrøm-data ikke tilgjengelig")
         return
     
-    # Hent månedlige data
-    cashflows_matrix = np.array([row for row in df['monthly_cashflows'].values])
-    
-    # Beregn statistikk
-    mean_cf = cashflows_matrix.mean(axis=0)
-    p25_cf = np.percentile(cashflows_matrix, 25, axis=0)
-    p75_cf = np.percentile(cashflows_matrix, 75, axis=0)
-    
-    months = list(range(len(mean_cf)))
-    
-    # Kumulativ kontantstrøm
-    cumulative_cf = np.cumsum(cashflows_matrix, axis=1)
-    mean_cumulative = cumulative_cf.mean(axis=0)
-    p25_cumulative = np.percentile(cumulative_cf, 25, axis=0)
-    p75_cumulative = np.percentile(cumulative_cf, 75, axis=0)
-    
-    # Hent revenue og opex hvis tilgjengelig
-    has_revenue = 'monthly_revenues' in df.columns and df['monthly_revenues'].iloc[0] is not None
-    has_opex = 'monthly_opex' in df.columns and df['monthly_opex'].iloc[0] is not None
-    
-    if has_revenue and has_opex:
-        revenue_matrix = np.array([row for row in df['monthly_revenues'].values])
-        opex_matrix = np.array([row for row in df['monthly_opex'].values])
-        mean_revenue = revenue_matrix.mean(axis=0)
-        mean_opex = opex_matrix.mean(axis=0)
-        ebitda_matrix = revenue_matrix + opex_matrix  # opex er negativ
-        mean_ebitda = ebitda_matrix.mean(axis=0)
-        p25_ebitda = np.percentile(ebitda_matrix, 25, axis=0)
-        p75_ebitda = np.percentile(ebitda_matrix, 75, axis=0)
-    else:
-        has_revenue = False
-        has_opex = False
-    
-    # Lag 4 subplots
-    fig = make_subplots(
-        rows=2, cols=2,
-        subplot_titles=("Fri Kontantstrøm Over Tid", "EBITDA Over Tid",
-                        "Inntekt vs OpEx", "Kumulativ Kontantstrøm"),
-        vertical_spacing=0.12
-    )
-    
-    # 1. Free Cash Flow
-    fig.add_trace(go.Scatter(
-        x=months, y=p75_cf, fill=None, mode='lines',
-        line_color='lightgray', showlegend=False, name='P75'
-    ), row=1, col=1)
-    
-    fig.add_trace(go.Scatter(
-        x=months, y=p25_cf, fill='tonexty', mode='lines',
-        line_color='lightgray', name='P25-P75', 
-        fillcolor='rgba(128, 128, 128, 0.2)'
-    ), row=1, col=1)
-    
-    fig.add_trace(go.Scatter(
-        x=months, y=mean_cf, mode='lines',
-        line=dict(color=COLORS['primary'], width=2), name='Gjennomsnitt FCF'
-    ), row=1, col=1)
-    
-    fig.add_hline(y=0, line_dash="dash", line_color="red", row=1, col=1)
-    
-    # 2. EBITDA Over Time (hvis tilgjengelig)
-    if has_revenue and has_opex:
-        fig.add_trace(go.Scatter(
-            x=months, y=p75_ebitda, fill=None, mode='lines',
-            line_color='lightblue', showlegend=False
-        ), row=1, col=2)
+    try:
+        # Hent månedlige data
+        cashflows_matrix = np.array([row for row in df['monthly_cashflows'].values])
         
-        fig.add_trace(go.Scatter(
-            x=months, y=p25_ebitda, fill='tonexty', mode='lines',
-            line_color='lightblue', name='P25-P75 EBITDA',
-            fillcolor='rgba(173, 216, 230, 0.2)'
-        ), row=1, col=2)
+        # Beregn statistikk
+        mean_cf = cashflows_matrix.mean(axis=0)
+        p25_cf = np.percentile(cashflows_matrix, 25, axis=0)
+        p75_cf = np.percentile(cashflows_matrix, 75, axis=0)
         
-        fig.add_trace(go.Scatter(
-            x=months, y=mean_ebitda, mode='lines',
-            line=dict(color='blue', width=2), name='Gjennomsnitt EBITDA'
-        ), row=1, col=2)
+        months = list(range(len(mean_cf)))
         
-        fig.add_hline(y=0, line_dash="dash", line_color="red", row=1, col=2)
-    else:
-        fig.add_annotation(
-            text="EBITDA-data ikke tilgjengelig",
-            xref="x2", yref="y2", x=0.5, y=0.5,
-            showarrow=False, row=1, col=2
+        # Kumulativ kontantstrøm
+        cumulative_cf = np.cumsum(cashflows_matrix, axis=1)
+        mean_cumulative = cumulative_cf.mean(axis=0)
+        p25_cumulative = np.percentile(cumulative_cf, 25, axis=0)
+        p75_cumulative = np.percentile(cumulative_cf, 75, axis=0)
+        
+        # Hent revenue og opex hvis tilgjengelig
+        has_revenue = 'monthly_revenues' in df.columns and df['monthly_revenues'].iloc[0] is not None
+        has_opex = 'monthly_opex' in df.columns and df['monthly_opex'].iloc[0] is not None
+        
+        if has_revenue and has_opex:
+            revenue_matrix = np.array([row for row in df['monthly_revenues'].values])
+            opex_matrix = np.array([row for row in df['monthly_opex'].values])
+            mean_revenue = revenue_matrix.mean(axis=0)
+            mean_opex = opex_matrix.mean(axis=0)
+            ebitda_matrix = revenue_matrix + opex_matrix  # opex er negativ
+            mean_ebitda = ebitda_matrix.mean(axis=0)
+            p25_ebitda = np.percentile(ebitda_matrix, 25, axis=0)
+            p75_ebitda = np.percentile(ebitda_matrix, 75, axis=0)
+        else:
+            has_revenue = False
+            has_opex = False
+        
+        # Lag 4 subplots
+        fig = make_subplots(
+            rows=2, cols=2,
+            subplot_titles=("Fri Kontantstrøm Over Tid", "EBITDA Over Tid",
+                            "Inntekt vs OpEx", "Kumulativ Kontantstrøm"),
+            vertical_spacing=0.12
         )
-    
-    # 3. Revenue vs OpEx
-    if has_revenue and has_opex:
+        
+        # 1. Free Cash Flow
         fig.add_trace(go.Scatter(
-            x=months, y=mean_revenue, mode='lines',
-            line=dict(color='green', width=2), name='Inntekt'
-        ), row=2, col=1)
+            x=months, y=p75_cf, fill=None, mode='lines',
+            line_color='lightgray', showlegend=False, name='P75'
+        ), row=1, col=1)
         
         fig.add_trace(go.Scatter(
-            x=months, y=mean_opex, mode='lines',
-            line=dict(color='orange', width=2), name='OpEx'
-        ), row=2, col=1)
+            x=months, y=p25_cf, fill='tonexty', mode='lines',
+            line_color='lightgray', name='P25-P75', 
+            fillcolor='rgba(128, 128, 128, 0.2)'
+        ), row=1, col=1)
         
-        fig.add_hline(y=0, line_dash="dash", line_color="gray", row=2, col=1)
-    else:
-        fig.add_annotation(
-            text="Inntekt/OpEx-data ikke tilgjengelig",
-            xref="x3", yref="y3", x=0.5, y=0.5,
-            showarrow=False, row=2, col=1
+        fig.add_trace(go.Scatter(
+            x=months, y=mean_cf, mode='lines',
+            line=dict(color=COLORS['primary'], width=2), name='Gjennomsnitt FCF'
+        ), row=1, col=1)
+        
+        fig.add_hline(y=0, line_dash="dash", line_color="red", row=1, col=1)
+        
+        # 2. EBITDA Over Time (hvis tilgjengelig)
+        if has_revenue and has_opex:
+            fig.add_trace(go.Scatter(
+                x=months, y=p75_ebitda, fill=None, mode='lines',
+                line_color='lightblue', showlegend=False
+            ), row=1, col=2)
+            
+            fig.add_trace(go.Scatter(
+                x=months, y=p25_ebitda, fill='tonexty', mode='lines',
+                line_color='lightblue', name='P25-P75 EBITDA',
+                fillcolor='rgba(173, 216, 230, 0.2)'
+            ), row=1, col=2)
+            
+            fig.add_trace(go.Scatter(
+                x=months, y=mean_ebitda, mode='lines',
+                line=dict(color='blue', width=2), name='Gjennomsnitt EBITDA'
+            ), row=1, col=2)
+            
+            fig.add_hline(y=0, line_dash="dash", line_color="red", row=1, col=2)
+        else:
+            fig.add_annotation(
+                text="EBITDA-data ikke tilgjengelig",
+                xref="x2", yref="y2", x=0.5, y=0.5,
+                showarrow=False, row=1, col=2
+            )
+        
+        # 3. Revenue vs OpEx
+        if has_revenue and has_opex:
+            fig.add_trace(go.Scatter(
+                x=months, y=mean_revenue, mode='lines',
+                line=dict(color='green', width=2), name='Inntekt'
+            ), row=2, col=1)
+            
+            fig.add_trace(go.Scatter(
+                x=months, y=mean_opex, mode='lines',
+                line=dict(color='orange', width=2), name='OpEx'
+            ), row=2, col=1)
+            
+            fig.add_hline(y=0, line_dash="dash", line_color="gray", row=2, col=1)
+        else:
+            fig.add_annotation(
+                text="Inntekt/OpEx-data ikke tilgjengelig",
+                xref="x3", yref="y3", x=0.5, y=0.5,
+                showarrow=False, row=2, col=1
+            )
+        
+        # 4. Cumulative Cash Flow
+        fig.add_trace(go.Scatter(
+            x=months, y=p75_cumulative, fill=None, mode='lines',
+            line_color='lightgray', showlegend=False
+        ), row=2, col=2)
+        
+        fig.add_trace(go.Scatter(
+            x=months, y=p25_cumulative, fill='tonexty', mode='lines',
+            line_color='lightgray', name='P25-P75 Kumulativ',
+            fillcolor='rgba(128, 128, 128, 0.2)'
+        ), row=2, col=2)
+        
+        fig.add_trace(go.Scatter(
+            x=months, y=mean_cumulative, mode='lines',
+            line=dict(color=COLORS['accent'], width=2), name='Kumulativ FCF'
+        ), row=2, col=2)
+        
+        fig.add_hline(y=0, line_dash="dash", line_color="red", row=2, col=2)
+        
+        # Oppdater akser
+        fig.update_xaxes(title_text="Måned", row=1, col=1)
+        fig.update_xaxes(title_text="Måned", row=1, col=2)
+        fig.update_xaxes(title_text="Måned", row=2, col=1)
+        fig.update_xaxes(title_text="Måned", row=2, col=2)
+        
+        fig.update_yaxes(title_text="FCF (NOK)", row=1, col=1)
+        fig.update_yaxes(title_text="EBITDA (NOK)", row=1, col=2)
+        fig.update_yaxes(title_text="NOK", row=2, col=1)
+        fig.update_yaxes(title_text="Kumulativ FCF (NOK)", row=2, col=2)
+        
+        fig.update_layout(
+            height=800,
+            showlegend=True,
+            legend=dict(orientation="h", yanchor="bottom", y=-0.15, xanchor="center", x=0.5)
         )
+        
+        st.plotly_chart(fig, use_container_width=True)
     
-    # 4. Cumulative Cash Flow
-    fig.add_trace(go.Scatter(
-        x=months, y=p75_cumulative, fill=None, mode='lines',
-        line_color='lightgray', showlegend=False
-    ), row=2, col=2)
-    
-    fig.add_trace(go.Scatter(
-        x=months, y=p25_cumulative, fill='tonexty', mode='lines',
-        line_color='lightgray', name='P25-P75 Kumulativ',
-        fillcolor='rgba(128, 128, 128, 0.2)'
-    ), row=2, col=2)
-    
-    fig.add_trace(go.Scatter(
-        x=months, y=mean_cumulative, mode='lines',
-        line=dict(color=COLORS['accent'], width=2), name='Kumulativ FCF'
-    ), row=2, col=2)
-    
-    fig.add_hline(y=0, line_dash="dash", line_color="red", row=2, col=2)
-    
-    # Oppdater akser
-    fig.update_xaxes(title_text="Måned", row=1, col=1)
-    fig.update_xaxes(title_text="Måned", row=1, col=2)
-    fig.update_xaxes(title_text="Måned", row=2, col=1)
-    fig.update_xaxes(title_text="Måned", row=2, col=2)
-    
-    fig.update_yaxes(title_text="FCF (NOK)", row=1, col=1)
-    fig.update_yaxes(title_text="EBITDA (NOK)", row=1, col=2)
-    fig.update_yaxes(title_text="NOK", row=2, col=1)
-    fig.update_yaxes(title_text="Kumulativ FCF (NOK)", row=2, col=2)
-    
-    fig.update_layout(
-        height=800,
-        showlegend=True,
-        legend=dict(orientation="h", yanchor="bottom", y=-0.15, xanchor="center", x=0.5)
-    )
-    
-    st.plotly_chart(fig, use_container_width=True)
+    except Exception as e:
+        st.error(f"Feil ved generering av kontantstrøm-plot: {str(e)}")
+        st.write("Dette kan skyldes manglende eller ugyldige data i simuleringen.")
 
 
 def render_sensitivity_analysis(df: pd.DataFrame):
