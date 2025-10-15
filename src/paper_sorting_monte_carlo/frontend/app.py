@@ -800,6 +800,7 @@ def render_results_tab():
     tabs = st.tabs([
         "Finansielle Metrikker",
         "Kontantstrøm",
+        "Økonomi",
         "Sensitivitet",
         "Leverandører",
         "Produksjon & Inntekt",
@@ -816,24 +817,27 @@ def render_results_tab():
         render_cashflow_analysis(df)
     
     with tabs[2]:
-        render_sensitivity_analysis(df)
+        render_economic_statement(df)
     
     with tabs[3]:
-        render_supplier_analysis(df)
+        render_sensitivity_analysis(df)
     
     with tabs[4]:
-        render_operational_metrics(df)
+        render_supplier_analysis(df)
     
     with tabs[5]:
-        render_capacity_analysis(df)
+        render_operational_metrics(df)
     
     with tabs[6]:
-        render_storage_analysis(df)
+        render_capacity_analysis(df)
     
     with tabs[7]:
-        render_input_variables(df, st.session_state.get('loaded_scenario'))
+        render_storage_analysis(df)
     
     with tabs[8]:
+        render_input_variables(df, st.session_state.get('loaded_scenario'))
+    
+    with tabs[9]:
         render_download_section(df)
 
 
@@ -1147,6 +1151,221 @@ def render_cashflow_analysis(df: pd.DataFrame):
     
     except Exception as e:
         st.error(f"Feil ved generering av kontantstrøm-plot: {str(e)}")
+        st.write("Dette kan skyldes manglende eller ugyldige data i simuleringen.")
+
+
+def render_economic_statement(df: pd.DataFrame):
+    """Render økonomisk regnskapsoppstilling med inntekts- og kostnadsanalyse."""
+    st.subheader("Økonomisk Regnskapsoppstilling")
+    
+    st.write("""
+    Gjennomsnittlig årlig resultatregnskap basert på Monte Carlo-simuleringen.
+    Alle tall er i NOK per år.
+    """)
+    
+    try:
+        # Hent månedlige data
+        if 'monthly_revenues' not in df.columns or 'monthly_opex' not in df.columns:
+            st.warning("Inntekts- og kostnadsdata ikke tilgjengelig")
+            return
+        
+        revenue_matrix = np.array([row for row in df['monthly_revenues'].values])
+        opex_matrix = np.array([row for row in df['monthly_opex'].values])
+        
+        # Beregn årlige tall (gjennomsnitt av 12 måneder * 12)
+        annual_revenue_mean = revenue_matrix.mean() * 12
+        annual_opex_mean = opex_matrix.mean() * 12
+        annual_ebitda_mean = annual_revenue_mean + annual_opex_mean  # opex er negativ
+        
+        # Beregn standardavvik
+        annual_revenue_std = revenue_matrix.std() * np.sqrt(12)
+        annual_opex_std = opex_matrix.std() * np.sqrt(12)
+        
+        # Beregn detaljert kostnadsnedbrytning (gjennomsnitt fra dataframe)
+        # Få hente EUR/NOK kurs
+        exchange_rate = df.get('eur_nok_exchange_rate', pd.Series([11.5] * len(df))).mean()
+        
+        # Materialekostnader (upstream waste paper)
+        material_cost_mean = df['total_upstream_cost'].mean() if 'total_upstream_cost' in df.columns else 0
+        
+        # Fixed costs
+        energy_cost = df.get('energy_cost_annual', pd.Series([0] * len(df))).mean()
+        service_cost = df.get('service_maintenance_cost_annual', pd.Series([0] * len(df))).mean()
+        fuel_cost = df.get('fuel_cost_annual', pd.Series([0] * len(df))).mean()
+        wire_cost = df.get('baling_wire_cost_annual', pd.Series([0] * len(df))).mean()
+        insurance_cost = df.get('insurance_cost_annual', pd.Series([0] * len(df))).mean()
+        admin_cost = df.get('administrative_cost_annual', pd.Series([0] * len(df))).mean()
+        
+        # Labor costs (beregn fra shifts)
+        shift_1_workers = df.get('shift_1_workers', pd.Series([0] * len(df))).mean()
+        shift_2_workers = df.get('shift_2_workers', pd.Series([0] * len(df))).mean()
+        shift_3_workers = df.get('shift_3_workers', pd.Series([0] * len(df))).mean()
+        annual_wage = df.get('annual_wage_per_worker', pd.Series([0] * len(df))).mean()
+        social_cost_rate = df.get('social_cost_rate', pd.Series([0] * len(df))).mean()
+        
+        total_workers = shift_1_workers + shift_2_workers + shift_3_workers
+        labor_cost = total_workers * annual_wage * (1 + social_cost_rate)
+        
+        # Inntekter per fraksjon
+        deink_volume = df.get('deink_volume_tonnes_annual', pd.Series([0] * len(df))).mean()
+        deink_price_eur = df.get('deink_price', pd.Series([0] * len(df))).mean()
+        deink_price_nok = deink_price_eur * exchange_rate
+        deink_revenue = deink_volume * deink_price_nok
+        
+        occ_volume = df.get('occ_volume_tonnes_annual', pd.Series([0] * len(df))).mean()
+        occ_price_eur = df.get('occ_price', pd.Series([0] * len(df))).mean()
+        occ_price_nok = occ_price_eur * exchange_rate
+        occ_revenue = occ_volume * occ_price_nok
+        
+        carton_volume = df.get('beverage_carton_volume_tonnes_annual', pd.Series([0] * len(df))).mean()
+        carton_price = df.get('beverage_carton_price', pd.Series([0] * len(df))).mean()
+        carton_revenue = carton_volume * carton_price
+        
+        # Mix revenue (hvis tilgjengelig)
+        mix_volume = df.get('mix_volume_tonnes_annual', pd.Series([0] * len(df))).mean()
+        mix_price_eur = df.get('mix_price', pd.Series([0] * len(df))).mean() if 'mix_price' in df.columns else 0
+        mix_price_nok = mix_price_eur * exchange_rate
+        mix_revenue = mix_volume * mix_price_nok
+        
+        # === REGNSKAPSOPPSTILLING ===
+        st.write("### 📊 Resultatregnskap (Gjennomsnitt per år)")
+        
+        col1, col2 = st.columns([2, 1])
+        
+        with col1:
+            # Revenue section
+            st.markdown("**INNTEKTER**")
+            st.write(f"  Deink-salg: {deink_revenue:>20,.0f} NOK")
+            st.write(f"  OCC-salg: {occ_revenue:>20,.0f} NOK")
+            st.write(f"  Drikkekartong-salg: {carton_revenue:>20,.0f} NOK")
+            if mix_revenue > 0:
+                st.write(f"  Mix-salg: {mix_revenue:>20,.0f} NOK")
+            st.markdown(f"**Sum Inntekter: {annual_revenue_mean:>20,.0f} NOK**")
+            
+            st.markdown("---")
+            
+            # Cost section
+            st.markdown("**KOSTNADER**")
+            st.write(f"  Materialekostnader: {-material_cost_mean:>20,.0f} NOK")
+            st.write(f"  Lønnskostnader: {-labor_cost:>20,.0f} NOK")
+            st.write(f"  Energikostnader: {-energy_cost:>20,.0f} NOK")
+            st.write(f"  Service og vedlikehold: {-service_cost:>20,.0f} NOK")
+            st.write(f"  Drivstoff: {-fuel_cost:>20,.0f} NOK")
+            st.write(f"  Balletråd: {-wire_cost:>20,.0f} NOK")
+            st.write(f"  Forsikring: {-insurance_cost:>20,.0f} NOK")
+            st.write(f"  Administrasjon: {-admin_cost:>20,.0f} NOK")
+            st.markdown(f"**Sum Kostnader: {annual_opex_mean:>20,.0f} NOK**")
+            
+            st.markdown("---")
+            st.markdown(f"### **EBITDA: {annual_ebitda_mean:>20,.0f} NOK**")
+            
+            # Margin
+            margin = (annual_ebitda_mean / annual_revenue_mean * 100) if annual_revenue_mean != 0 else 0
+            st.write(f"**EBITDA-margin: {margin:.1f}%**")
+        
+        with col2:
+            # Key metrics cards
+            st.metric("Årlig Inntekt", f"{annual_revenue_mean:,.0f} NOK",
+                     delta=f"± {annual_revenue_std:,.0f} NOK")
+            st.metric("Årlig OPEX", f"{annual_opex_mean:,.0f} NOK",
+                     delta=f"± {annual_opex_std:,.0f} NOK")
+            st.metric("EBITDA-margin", f"{margin:.1f}%")
+        
+        st.divider()
+        
+        # === PLOTS ===
+        st.write("### 📈 Økonomisk Analyse")
+        
+        # Lag 4 subplots: Revenue breakdown, Cost breakdown, Monthly trend, Margin distribution
+        fig = make_subplots(
+            rows=2, cols=2,
+            subplot_titles=("Inntektsfordeling", "Kostnadsfordeling",
+                           "Månedlig Inntekt vs Kostnader", "EBITDA-fordeling"),
+            specs=[[{"type": "pie"}, {"type": "pie"}],
+                   [{"type": "scatter"}, {"type": "histogram"}]],
+            vertical_spacing=0.15
+        )
+        
+        # 1. Revenue breakdown (pie chart)
+        revenue_labels = ['Deink', 'OCC', 'Drikkekartong']
+        revenue_values = [deink_revenue, occ_revenue, carton_revenue]
+        if mix_revenue > 0:
+            revenue_labels.append('Mix')
+            revenue_values.append(mix_revenue)
+        
+        fig.add_trace(go.Pie(
+            labels=revenue_labels,
+            values=revenue_values,
+            marker=dict(colors=[COLORS['primary'], COLORS['secondary'], COLORS['accent'], COLORS['success']]),
+            hovertemplate="<b>%{label}</b><br>%{value:,.0f} NOK<br>%{percent}<extra></extra>"
+        ), row=1, col=1)
+        
+        # 2. Cost breakdown (pie chart)
+        cost_labels = ['Materialer', 'Lønn', 'Energi', 'Service', 'Drivstoff', 
+                      'Balletråd', 'Forsikring', 'Admin']
+        cost_values = [material_cost_mean, labor_cost, energy_cost, service_cost,
+                      fuel_cost, wire_cost, insurance_cost, admin_cost]
+        
+        fig.add_trace(go.Pie(
+            labels=cost_labels,
+            values=cost_values,
+            marker=dict(colors=px.colors.qualitative.Set3),
+            hovertemplate="<b>%{label}</b><br>%{value:,.0f} NOK<br>%{percent}<extra></extra>"
+        ), row=1, col=2)
+        
+        # 3. Monthly trend
+        monthly_revenue = revenue_matrix.mean(axis=0)
+        monthly_opex_abs = np.abs(opex_matrix.mean(axis=0))
+        months = list(range(len(monthly_revenue)))
+        
+        fig.add_trace(go.Scatter(
+            x=months, y=monthly_revenue,
+            mode='lines', name='Inntekt',
+            line=dict(color='green', width=2),
+            hovertemplate="Måned %{x}<br>Inntekt: %{y:,.0f} NOK<extra></extra>"
+        ), row=2, col=1)
+        
+        fig.add_trace(go.Scatter(
+            x=months, y=monthly_opex_abs,
+            mode='lines', name='Kostnader',
+            line=dict(color='red', width=2),
+            hovertemplate="Måned %{x}<br>Kostnader: %{y:,.0f} NOK<extra></extra>"
+        ), row=2, col=1)
+        
+        fig.update_xaxes(title_text="Måned", row=2, col=1)
+        fig.update_yaxes(title_text="NOK", row=2, col=1)
+        
+        # 4. EBITDA distribution
+        annual_ebitda_per_iter = (revenue_matrix.sum(axis=1) + opex_matrix.sum(axis=1))
+        
+        fig.add_trace(go.Histogram(
+            x=annual_ebitda_per_iter,
+            nbinsx=30,
+            marker_color=COLORS['primary'],
+            opacity=0.7,
+            showlegend=False,
+            hovertemplate="EBITDA: %{x:,.0f} NOK<br>Frekvens: %{y}<extra></extra>"
+        ), row=2, col=2)
+        
+        # Add mean line
+        fig.add_vline(x=annual_ebitda_per_iter.mean(), 
+                     line_dash="dash", line_color=COLORS['success'],
+                     annotation_text=f"μ={annual_ebitda_per_iter.mean():,.0f} NOK",
+                     row=2, col=2)
+        
+        fig.update_xaxes(title_text="EBITDA (NOK/år)", row=2, col=2)
+        fig.update_yaxes(title_text="Frekvens", row=2, col=2)
+        
+        fig.update_layout(
+            height=800,
+            showlegend=True,
+            legend=dict(orientation="h", yanchor="bottom", y=-0.1, xanchor="center", x=0.5)
+        )
+        
+        st.plotly_chart(fig, use_container_width=True)
+        
+    except Exception as e:
+        st.error(f"Feil ved generering av økonomisk analyse: {str(e)}")
         st.write("Dette kan skyldes manglende eller ugyldige data i simuleringen.")
 
 
@@ -1726,6 +1945,13 @@ def render_storage_analysis(df: pd.DataFrame):
     **Lageroptimalisering for Deink-fraksjon**
     
     Lagring tillater utsettelse av salg til statistisk bedre prisperioder innenfor kapasitetsbegrensninger.
+    
+    **Lagringlogikk:**
+    - **Lagre**: Hvis forventet fremtidig pris > nåværende pris (og kapasitet tilgjengelig)
+    - **Selge**: Hvis nåværende pris er høy nok, eller lager er fullt
+    - **Tvangsselg**: Ved slutten av simuleringsperioden (må tømme lager)
+    
+    **Lønnsomhet:** Lagring er lønnsomt når prisforskjellen overstiger lagringskostnadene.
     """)
     
     # Sjekk om lagerdata finnes
@@ -1858,22 +2084,59 @@ def render_storage_analysis(df: pd.DataFrame):
         fig.update_xaxes(title_text="Periode (måneder)", row=2, col=1)
         fig.update_yaxes(title_text="Utnyttelse (%)", row=2, col=1)
         
-        # 4. Lønnsomhet (simplified - just show decision distribution)
-        total_decisions = len(storage_df)
-        store_pct = (storage_df['storage_decision'] == 'store').sum() / total_decisions * 100
-        sell_pct = (storage_df['storage_decision'] == 'sell').sum() / total_decisions * 100
-        force_sell_pct = (storage_df['storage_decision'] == 'force_sell_final').sum() / total_decisions * 100
+        # 4. Lønnsomhet - Beregn netto profitt per iterasjon
+        storage_profits = []
+        for iteration in range(len(df)):
+            total_profit = 0.0
+            total_storage_cost = 0.0
+            stored_inventory = {}
+            
+            for period_idx, stats in enumerate(df['storage_decisions'].iloc[iteration]):
+                current_price = stats['current_deink_price']
+                stored_tonnes = stats['deink_stored_tonnes']
+                sold_tonnes = stats['deink_sold_tonnes']
+                storage_cost = stats['storage_cost_incurred']
+                
+                total_storage_cost += storage_cost
+                
+                if stored_tonnes > 0:
+                    stored_inventory[period_idx] = {
+                        'tonnes': stored_tonnes,
+                        'production_price': current_price
+                    }
+                
+                if sold_tonnes > 0 and stats['storage_decision'] in ['sell', 'force_sell_final']:
+                    if len(stored_inventory) > 0:
+                        total_stored_tonnes = sum([inv['tonnes'] for inv in stored_inventory.values()])
+                        if total_stored_tonnes > 0:
+                            avg_production_price = sum([inv['tonnes'] * inv['production_price'] 
+                                                       for inv in stored_inventory.values()]) / total_stored_tonnes
+                            stored_sold = min(sold_tonnes, total_stored_tonnes)
+                            profit = (current_price - avg_production_price) * stored_sold
+                            total_profit += profit
+                            stored_inventory.clear()
+            
+            net_profit = total_profit - total_storage_cost
+            storage_profits.append(net_profit)
         
-        fig.add_trace(go.Bar(
-            x=['Lagre', 'Selge', 'Tvangsselg'],
-            y=[store_pct, sell_pct, force_sell_pct],
-            marker_color=[COLORS['success'], COLORS['primary'], COLORS['danger']],
+        # Histogram av netto profitt
+        fig.add_trace(go.Histogram(
+            x=storage_profits,
+            nbinsx=30,
+            marker_color=COLORS['primary'],
+            opacity=0.7,
             showlegend=False,
-            hovertemplate="<b>%{x}</b><br>Andel: %{y:.1f}%<extra></extra>"
+            hovertemplate="Netto profitt: %{x:,.0f} NOK<br>Frekvens: %{y}<extra></extra>"
         ), row=2, col=2)
         
-        fig.update_xaxes(title_text="Beslutningstype", row=2, col=2)
-        fig.update_yaxes(title_text="Andel av beslutninger (%)", row=2, col=2)
+        mean_profit = np.mean(storage_profits)
+        fig.add_vline(x=mean_profit, line_dash="dash", line_color=COLORS['success'] if mean_profit > 0 else COLORS['danger'],
+                     annotation_text=f"μ={mean_profit:,.0f} NOK", row=2, col=2)
+        fig.add_vline(x=0, line_dash="solid", line_color='gray',
+                     annotation_text="Break-even", row=2, col=2)
+        
+        fig.update_xaxes(title_text="Netto Profitt (NOK/iterasjon)", row=2, col=2)
+        fig.update_yaxes(title_text="Frekvens", row=2, col=2)
         
         fig.update_layout(
             height=800,
@@ -1884,7 +2147,7 @@ def render_storage_analysis(df: pd.DataFrame):
         
         # Statistikk
         st.write("**Lagerstatistikk:**")
-        col1, col2, col3 = st.columns(3)
+        col1, col2, col3, col4 = st.columns(4)
         
         with col1:
             max_inventory = max(inventory_mean)
@@ -1893,6 +2156,9 @@ def render_storage_analysis(df: pd.DataFrame):
             st.metric("Topp Utnyttelse", f"{utilization:.1f}%")
         
         with col2:
+            total_decisions = len(storage_df)
+            store_pct = (storage_df['storage_decision'] == 'store').sum() / total_decisions * 100
+            sell_pct = (storage_df['storage_decision'] == 'sell').sum() / total_decisions * 100
             st.metric("Lagre-beslutninger", f"{store_pct:.1f}%")
             st.metric("Selge-beslutninger", f"{sell_pct:.1f}%")
         
@@ -1901,6 +2167,14 @@ def render_storage_analysis(df: pd.DataFrame):
             st.metric("Gj.snitt Utnyttelse", f"{mean_util:.1f}%")
             periods_at_cap = sum([1 for u in utilization_max if u >= 99]) if capacity > 0 else 0
             st.metric("Perioder ved kapasitet", f"{periods_at_cap} / {len(periods)}")
+        
+        with col4:
+            mean_profit = np.mean(storage_profits)
+            profitable_iters = sum([1 for p in storage_profits if p > 0])
+            profit_rate = (profitable_iters / len(storage_profits) * 100)
+            st.metric("Gj.snitt Netto Profitt", f"{mean_profit:,.0f} NOK", 
+                     delta=f"{profit_rate:.1f}% lønnsomme")
+            st.metric("Lønnsomme iterasjoner", f"{profitable_iters} / {len(storage_profits)}")
         
     except Exception as e:
         st.error(f"Feil ved generering av lageranalyse: {str(e)}")
