@@ -735,13 +735,16 @@ def render_results_tab():
     
     st.divider()
     
-    # Detaljerte seksjoner
+    # Detaljerte seksjoner  
     tabs = st.tabs([
         "Finansielle Metrikker",
         "Kontantstrøm",
         "Sensitivitet",
         "Leverandører",
-        "Operasjonelle Metrikker",
+        "Produksjon & Inntekt",
+        "Kapasitetsutnyttelse",
+        "Lagerstatus",
+        "Input-variabler",
         "Last ned"
     ])
     
@@ -761,6 +764,15 @@ def render_results_tab():
         render_operational_metrics(df)
     
     with tabs[5]:
+        render_capacity_analysis(df)
+    
+    with tabs[6]:
+        render_storage_analysis(df)
+    
+    with tabs[7]:
+        render_input_variables(df, st.session_state.get('loaded_scenario'))
+    
+    with tabs[8]:
         render_download_section(df)
 
 
@@ -768,7 +780,7 @@ def render_key_metrics(df: pd.DataFrame):
     """Render nøkkeltall-kort."""
     st.subheader("Nøkkeltall")
     
-    col1, col2, col3, col4 = st.columns(4)
+    col1, col2, col3 = st.columns(3)
     
     with col1:
         mean_npv = df['npv'].mean()
@@ -785,17 +797,6 @@ def render_key_metrics(df: pd.DataFrame):
         )
     
     with col3:
-        irr_valid = df['irr'].dropna()
-        if len(irr_valid) > 0:
-            mean_irr = irr_valid.mean() * 100
-            st.metric(
-                "Gjennomsnitt IRR",
-                f"{mean_irr:.1f}%"
-            )
-        else:
-            st.metric("Gjennomsnitt IRR", "N/A")
-    
-    with col4:
         median_npv = df['npv'].median()
         st.metric(
             "Median NPV",
@@ -1092,6 +1093,22 @@ def render_sensitivity_analysis(df: pd.DataFrame):
     """Render sensitivitetsanalyse."""
     st.subheader("Sensitivitetsanalyse")
     
+    st.write("""
+    **Hva viser denne analysen?**
+    
+    Sensitivitetsanalysen identifiserer hvilke input-variabler som har størst innvirkning på NPV.
+    Jo høyere korrelasjon, desto viktigere er variabelen for lønnsomheten. Dette hjelper med å:
+    
+    - Fokusere på de viktigste faktorene
+    - Identifisere hvor bedre data eller kontroll er mest verdifullt
+    - Forstå hvilke risikoer som betyr mest
+    
+    **Tolkning:**
+    - Høy korrelasjon (>0.5): Svært viktig driver av NPV
+    - Middels korrelasjon (0.2-0.5): Moderat påvirkning
+    - Lav korrelasjon (<0.2): Begrenset direkte påvirkning
+    """)
+    
     # Velg numeriske kolonner (unntatt NPV/IRR)
     numeric_cols = df.select_dtypes(include=[np.number]).columns.tolist()
     exclude_cols = ['npv', 'irr', 'detailed_npv', 'terminal_value', 'capex']
@@ -1103,38 +1120,70 @@ def render_sensitivity_analysis(df: pd.DataFrame):
     
     # Beregn korrelasjoner
     correlations = []
+    correlations_signed = []
     for col in input_cols:
         if df[col].std() > 0:  # Unngå konstante variabler
             corr = df[col].corr(df['npv'])
-            correlations.append({
-                'variable': col,
-                'correlation': abs(corr)
-            })
+            if pd.notna(corr):
+                correlations.append({
+                    'variable': col,
+                    'correlation': abs(corr),
+                    'signed_correlation': corr
+                })
+                correlations_signed.append({
+                    'variable': col,
+                    'correlation': corr
+                })
     
-    # Sorter etter korrelasjon
+    if not correlations:
+        st.warning("Kunne ikke beregne korrelasjoner")
+        return
+    
+    # Sorter etter absolutt korrelasjon
     correlations = sorted(correlations, key=lambda x: x['correlation'], reverse=True)[:10]
     
     # Tornado diagram
     fig = go.Figure()
     
-    variables = [c['variable'] for c in correlations]
+    variables = [c['variable'].replace('_', ' ').title() for c in correlations]
     corr_values = [c['correlation'] for c in correlations]
+    signed_corr = [c['signed_correlation'] for c in correlations]
+    
+    # Farger basert på retning (positiv/negativ korrelasjon)
+    colors = [COLORS['success'] if c > 0 else COLORS['danger'] for c in signed_corr]
     
     fig.add_trace(go.Bar(
         y=variables,
         x=corr_values,
         orientation='h',
-        marker_color=COLORS['primary']
+        marker_color=colors,
+        text=[f"{c:+.3f}" for c in signed_corr],
+        textposition='outside',
+        hovertemplate="<b>%{y}</b><br>Korrelasjon: %{text}<br>Absolutt: %{x:.3f}<extra></extra>"
     ))
     
     fig.update_layout(
-        title="Topp 10 Drivere av NPV (Korrelasjon)",
-        xaxis_title="Absolutt Korrelasjon",
+        title="Topp 10 Drivere av NPV (absolutt korrelasjon)",
+        xaxis_title="Absolutt Korrelasjon med NPV",
         yaxis_title="Variabel",
-        height=400
+        height=500,
+        xaxis=dict(range=[0, 1])
     )
     
     st.plotly_chart(fig, use_container_width=True)
+    
+    # Tabell med korrelasjoner
+    st.write("**Detaljert Korrelasjonstabell**")
+    
+    corr_table = pd.DataFrame({
+        'Variabel': [c['variable'].replace('_', ' ').title() for c in correlations],
+        'Korrelasjon': [f"{c['signed_correlation']:+.3f}" for c in correlations],
+        'Absolutt': [f"{c['correlation']:.3f}" for c in correlations],
+        'Retning': ['Positiv (øker NPV)' if c['signed_correlation'] > 0 else 'Negativ (reduserer NPV)' 
+                    for c in correlations]
+    })
+    
+    st.dataframe(corr_table, hide_index=True, use_container_width=True)
 
 
 def render_supplier_analysis(df: pd.DataFrame):
@@ -1395,6 +1444,415 @@ def render_operational_metrics(df: pd.DataFrame):
             st.dataframe(capacity_df, hide_index=True, use_container_width=True)
 
 
+def render_capacity_analysis(df: pd.DataFrame):
+    """Render kapasitetsutnyttelse-analyse."""
+    st.subheader("Kapasitetsutnyttelse")
+    
+    # Sjekk tilgjengelige data
+    required_cols = ['upstream_volume', 'sorting_capacity_tonnes_per_hour', 
+                     'working_days_per_year', 'unforeseen_downtime_percentage']
+    
+    if not all(col in df.columns for col in required_cols):
+        st.warning("Kapasitetsdata ikke fullstendig tilgjengelig")
+        return
+    
+    # Beregn kapasitetsutnyttelse
+    # Antall aktive skift
+    num_shifts = 0
+    for shift in ['shift_1_workers', 'shift_2_workers', 'shift_3_workers']:
+        if shift in df.columns:
+            num_shifts += (df[shift].mean() > 0)
+    
+    if num_shifts == 0:
+        num_shifts = 1  # Default
+    
+    SHIFT_HOURS = 8.0
+    hours_per_day = SHIFT_HOURS * num_shifts
+    
+    # Effektiv årlig kapasitet
+    annual_capacity = (
+        df['sorting_capacity_tonnes_per_hour'] * 
+        hours_per_day * 
+        df['working_days_per_year'] * 
+        (1 - df['unforeseen_downtime_percentage'])
+    )
+    
+    # Kapasitetsutnyttelse
+    capacity_utilization = df['upstream_volume'] / annual_capacity
+    capacity_binds = capacity_utilization >= 1.0
+    
+    # Månedlig kapasitet
+    monthly_capacity = annual_capacity / 12
+    monthly_volume = df['upstream_volume'] / 12
+    
+    # Lag 4 subplots
+    fig = make_subplots(
+        rows=2, cols=2,
+        subplot_titles=("Kapasitetsutnyttelse Fordeling", "Volum vs Kapasitet",
+                        "Nedetid Påvirkning", "Binding Sannsynlighet"),
+        specs=[[{"type": "xy"}, {"type": "xy"}],
+               [{"type": "xy"}, {"type": "xy"}]]
+    )
+    
+    # 1. Kapasitetsutnyttelse histogram
+    fig.add_trace(
+        go.Histogram(
+            x=capacity_utilization * 100,
+            nbinsx=40,
+            marker_color=COLORS['primary'],
+            opacity=0.7,
+            hovertemplate="Utnyttelse: %{x:.1f}%<br>Frekvens: %{y}<extra></extra>"
+        ),
+        row=1, col=1
+    )
+    
+    # Legg til 100% linje
+    fig.add_vline(x=100, line_dash="dash", line_color="red",
+                  annotation_text="100% Kapasitet", row=1, col=1)
+    fig.add_vline(x=capacity_utilization.mean() * 100, line_dash="dot",
+                  line_color=COLORS['secondary'],
+                  annotation_text=f"μ={capacity_utilization.mean()*100:.1f}%",
+                  row=1, col=1)
+    
+    fig.update_xaxes(title_text="Kapasitetsutnyttelse (%)", row=1, col=1)
+    fig.update_yaxes(title_text="Frekvens", row=1, col=1)
+    
+    # 2. Volum vs Kapasitet scatter
+    colors_scatter = [COLORS['danger'] if bind else COLORS['primary'] 
+                      for bind in capacity_binds]
+    
+    fig.add_trace(
+        go.Scatter(
+            x=monthly_volume,
+            y=monthly_capacity,
+            mode='markers',
+            marker=dict(
+                color=colors_scatter,
+                size=5,
+                opacity=0.5
+            ),
+            hovertemplate="Volum: %{x:,.0f} t/mnd<br>Kapasitet: %{y:,.0f} t/mnd<extra></extra>",
+            showlegend=False
+        ),
+        row=1, col=2
+    )
+    
+    # Diagonal linje (volum = kapasitet)
+    max_val = max(monthly_volume.max(), monthly_capacity.max())
+    fig.add_trace(
+        go.Scatter(
+            x=[0, max_val],
+            y=[0, max_val],
+            mode='lines',
+            line=dict(color='black', dash='dash'),
+            showlegend=False,
+            hoverinfo='skip'
+        ),
+        row=1, col=2
+    )
+    
+    fig.update_xaxes(title_text="Innkommende Volum (t/mnd)", row=1, col=2)
+    fig.update_yaxes(title_text="Sorteringskapasitet (t/mnd)", row=1, col=2)
+    
+    # 3. Nedetid påvirkning
+    fig.add_trace(
+        go.Scatter(
+            x=df['unforeseen_downtime_percentage'] * 100,
+            y=capacity_utilization * 100,
+            mode='markers',
+            marker=dict(color=COLORS['accent'], size=5, opacity=0.5),
+            hovertemplate="Nedetid: %{x:.1f}%<br>Utnyttelse: %{y:.1f}%<extra></extra>",
+            showlegend=False
+        ),
+        row=2, col=1
+    )
+    
+    fig.update_xaxes(title_text="Uforutsett Nedetid (%)", row=2, col=1)
+    fig.update_yaxes(title_text="Kapasitetsutnyttelse (%)", row=2, col=1)
+    
+    # 4. Binding sannsynlighet per volum-bin
+    try:
+        # Lag bins
+        n_bins = 10
+        volume_bins = pd.cut(df['upstream_volume'], bins=n_bins)
+        binding_by_bin = df.groupby(volume_bins, observed=False).apply(
+            lambda x: capacity_binds[x.index].mean() * 100
+        )
+        
+        # Hent midtpunkter
+        bin_midpoints = [interval.mid for interval in binding_by_bin.index 
+                        if pd.notna(interval.mid)]
+        binding_probs = [prob for interval, prob in zip(binding_by_bin.index, binding_by_bin.values)
+                        if pd.notna(interval.mid)]
+        
+        fig.add_trace(
+            go.Scatter(
+                x=bin_midpoints,
+                y=binding_probs,
+                mode='lines+markers',
+                line=dict(color=COLORS['danger'], width=3),
+                marker=dict(size=8),
+                hovertemplate="Volum: %{x:,.0f} t/år<br>Binding: %{y:.1f}%<extra></extra>",
+                showlegend=False
+            ),
+            row=2, col=2
+        )
+        
+        fig.update_xaxes(title_text="Innkommende Volum (t/år)", row=2, col=2)
+        fig.update_yaxes(title_text="Binding Sannsynlighet (%)", row=2, col=2)
+    except Exception as e:
+        fig.add_annotation(
+            x=0.5, y=0.5,
+            xref="x4 domain", yref="y4 domain",
+            text=f"Kunne ikke beregne binding<br>(for lite variasjon)",
+            showarrow=False,
+            row=2, col=2
+        )
+    
+    fig.update_layout(
+        height=800,
+        showlegend=False
+    )
+    
+    st.plotly_chart(fig, use_container_width=True)
+    
+    # Statistikk
+    st.write("**Kapasitetsmetrikker**")
+    col1, col2, col3 = st.columns(3)
+    
+    with col1:
+        st.metric("Gj.snitt Utnyttelse", f"{capacity_utilization.mean()*100:.1f}%")
+        st.metric("Binding Sannsynlighet", f"{capacity_binds.mean()*100:.1f}%")
+    
+    with col2:
+        st.metric("Gj.snitt Nedetid", f"{df['unforeseen_downtime_percentage'].mean()*100:.1f}%")
+        st.metric("Gj.snitt Årlig Kapasitet", f"{annual_capacity.mean():,.0f} t/år")
+    
+    with col3:
+        st.metric("Min Utnyttelse", f"{capacity_utilization.min()*100:.1f}%")
+        st.metric("Max Utnyttelse", f"{capacity_utilization.max()*100:.1f}%")
+
+
+def render_storage_analysis(df: pd.DataFrame):
+    """Render lagerstatus-analyse."""
+    st.subheader("Lagerstatus")
+    
+    # Sjekk om lagerdata finnes
+    has_storage = 'storage_capacity_tonnes' in df.columns
+    
+    if not has_storage or df.get('storage_capacity_tonnes', pd.Series([0])).mean() == 0:
+        st.info("Lagring er ikke aktivert for dette scenarioet.")
+        st.write("For å aktivere lagring, sett `storage_capacity_tonnes` > 0 i konfigurasjonen.")
+        return
+    
+    # Sjekk om vi har detaljert lagerdata
+    has_detailed = any('storage' in col.lower() for col in df.columns)
+    
+    if not has_detailed:
+        st.warning("Detaljert lagerdata ikke tilgjengelig i simuleringen.")
+        st.write(f"Lagringskapasitet er satt til: {df['storage_capacity_tonnes'].mean():.0f} tonn")
+        return
+    
+    # Hvis vi har storage-relaterte kolonner, vis dem
+    storage_cols = [col for col in df.columns if 'storage' in col.lower()]
+    
+    if storage_cols:
+        st.write("**Tilgjengelige lagervariabler:**")
+        for col in storage_cols:
+            if df[col].dtype in ['int64', 'float64']:
+                st.write(f"- {col}: {df[col].mean():.2f} (gjennomsnitt)")
+    else:
+        st.info("Ingen detaljert lagerdata funnet i resultatene.")
+
+
+def render_input_variables(df: pd.DataFrame, scenario: dict = None):
+    """Render input-variabler analyse (priser, temporal, distributions)."""
+    st.subheader("Input-variabler")
+    
+    st.write("""
+    Denne fanen viser fordelingene til de viktigste input-variablene i simuleringen.
+    Dette hjelper å forstå usikkerheten i inndataene og hvordan de påvirker resultatene.
+    """)
+    
+    # Velg nøkkelvariabler for plotting
+    key_variables = [
+        'eur_nok_exchange_rate',
+        'deink_yield', 'occ_yield', 'beverage_carton_yield',
+        'deink_price', 'occ_price', 'beverage_carton_price', 'mix_price',
+        'sorting_capacity_tonnes_per_hour',
+        'working_days_per_year',
+        'unforeseen_downtime_percentage'
+    ]
+    
+    # Legg til leverandørvariabler
+    supplier_vars = [col for col in df.columns if col.endswith('_volume') or col.endswith('_price')]
+    key_variables.extend(supplier_vars[:8])  # Begrens antall
+    
+    # Filtrer til tilgjengelige variabler
+    available_vars = [var for var in key_variables if var in df.columns]
+    
+    if not available_vars:
+        st.warning("Ingen input-variabler funnet i resultatene")
+        return
+    
+    # Lag grid av histogrammer
+    n_vars = len(available_vars)
+    cols_per_row = 3
+    rows = (n_vars + cols_per_row - 1) // cols_per_row
+    
+    fig = make_subplots(
+        rows=rows, cols=cols_per_row,
+        subplot_titles=[var.replace('_', ' ').title() for var in available_vars],
+        vertical_spacing=0.12,
+        horizontal_spacing=0.10
+    )
+    
+    for i, var in enumerate(available_vars):
+        row = i // cols_per_row + 1
+        col = i % cols_per_row + 1
+        
+        # Histogram
+        fig.add_trace(
+            go.Histogram(
+                x=df[var],
+                nbinsx=50,
+                marker_color=COLORS['primary'],
+                opacity=0.7,
+                showlegend=False,
+                hovertemplate=f"{var}<br>Verdi: %{{x:.2f}}<br>Antall: %{{y}}<extra></extra>"
+            ),
+            row=row, col=col
+        )
+        
+        # Legg til mean linje
+        mean_val = df[var].mean()
+        subplot_ref = f"y{i+1}" if i > 0 else "y"
+        
+        fig.add_shape(
+            type="line",
+            x0=mean_val, x1=mean_val,
+            y0=0, y1=1,
+            yref=f"{subplot_ref} domain",
+            line=dict(color=COLORS['secondary'], dash="dash", width=2),
+            row=row, col=col
+        )
+        
+        # Annotasjon med mean og std
+        std_val = df[var].std()
+        fig.add_annotation(
+            x=0.95, y=0.95,
+            xref=f"x{i+1} domain" if i > 0 else "x domain",
+            yref=f"{subplot_ref} domain",
+            text=f"μ={mean_val:.2f}<br>σ={std_val:.2f}",
+            showarrow=False,
+            bgcolor="white",
+            bordercolor=COLORS['secondary'],
+            borderwidth=1,
+            font=dict(size=9),
+            align="left",
+            row=row, col=col
+        )
+    
+    fig.update_layout(
+        height=300 * rows,
+        title_text=f"Fordelinger for {len(available_vars)} Input-variabler",
+        title_x=0.5,
+        showlegend=False
+    )
+    
+    st.plotly_chart(fig, use_container_width=True)
+    
+    # Temporal analyse (hvis tilgjengelig)
+    st.write("---")
+    st.write("**Tidsvarierende Variabler**")
+    
+    # Sjekk om vi har månedlig data
+    temporal_vars = []
+    if 'monthly_revenues' in df.columns and df['monthly_revenues'].iloc[0] is not None:
+        temporal_vars.append(('monthly_revenues', 'Månedlig Inntekt'))
+    if 'monthly_opex' in df.columns and df['monthly_opex'].iloc[0] is not None:
+        temporal_vars.append(('monthly_opex', 'Månedlig OpEx'))
+    if 'monthly_cashflows' in df.columns and df['monthly_cashflows'].iloc[0] is not None:
+        temporal_vars.append(('monthly_cashflows', 'Månedlig Kontantstrøm'))
+    
+    if temporal_vars:
+        # Plot temporal patterns
+        fig_temporal = go.Figure()
+        
+        for var_col, var_label in temporal_vars:
+            data_matrix = np.array([row for row in df[var_col].values])
+            mean_values = data_matrix.mean(axis=0)
+            months = list(range(1, len(mean_values) + 1))
+            
+            fig_temporal.add_trace(
+                go.Scatter(
+                    x=months,
+                    y=mean_values,
+                    mode='lines+markers',
+                    name=var_label,
+                    hovertemplate=f"{var_label}<br>Måned: %{{x}}<br>Verdi: %{{y:,.0f}}<extra></extra>"
+                )
+            )
+        
+        fig_temporal.update_layout(
+            title="Gjennomsnittlige Månedlige Verdier",
+            xaxis_title="Måned",
+            yaxis_title="Verdi (NOK)",
+            height=400,
+            hovermode='x unified'
+        )
+        
+        st.plotly_chart(fig_temporal, use_container_width=True)
+    else:
+        st.info("Ingen tidsvarierende data tilgjengelig i simuleringen")
+    
+    # Prissammendrag
+    st.write("---")
+    st.write("**Prissammendrag (Nedstrøms)**")
+    
+    price_cols = {
+        'deink_price': 'Deink',
+        'occ_price': 'OCC',
+        'beverage_carton_price': 'Drikkekartong',
+        'mix_price': 'Mix'
+    }
+    
+    available_prices = {label: col for label, col in [
+        ('Deink', 'deink_price'),
+        ('OCC', 'occ_price'),
+        ('Drikkekartong', 'beverage_carton_price'),
+        ('Mix', 'mix_price')
+    ] if col in df.columns}
+    
+    if available_prices:
+        # Konverter EUR til NOK for deink, OCC, mix
+        exchange_rate = df.get('eur_nok_exchange_rate', pd.Series([11.5] * len(df))).mean()
+        
+        price_data = []
+        for label, col in available_prices.items():
+            if col in ['deink_price', 'occ_price', 'mix_price']:
+                # EUR → NOK
+                values = df[col] * exchange_rate
+                currency = "NOK/tonn (konvertert fra EUR)"
+            else:
+                values = df[col]
+                currency = "NOK/tonn"
+            
+            price_data.append({
+                'Produkt': label,
+                'Gj.snitt': f"{values.mean():,.0f}",
+                'Std.avvik': f"{values.std():,.0f}",
+                'Min': f"{values.min():,.0f}",
+                'Max': f"{values.max():,.0f}",
+                'Enhet': currency
+            })
+        
+        price_df = pd.DataFrame(price_data)
+        st.dataframe(price_df, hide_index=True, use_container_width=True)
+    else:
+        st.info("Ingen prisdata tilgjengelig")
+
+
 def render_download_section(df: pd.DataFrame):
     """Render nedlastingsseksjon."""
     st.subheader("Last ned Resultater")
@@ -1464,20 +1922,49 @@ def render_documentation_tab():
     
     **Nøkkeltall:**
     - Gjennomsnitt NPV: Forventet netto nåverdi
+    - Median NPV: Midtverdien av NPV-fordelingen
     - NPV > 0 Sannsynlighet: Sannsynlighet for positiv NPV
-    - Gjennomsnitt IRR: Intern rente (hvis relevant)
     
     **Finansielle Metrikker:**
-    - NPV-fordeling med percentiler
+    - NPV-fordeling med percentiler og statistikk
     - Sannsynlighetstabeller for ulike terskler
+    - NPV vs Terminalverdi visualisering
     
     **Kontantstrøm:**
-    - Månedlige kontantstrømmer med konfidensbånd
-    - Visualisering av usikkerhet over tid
+    - Månedlige kontantstrømmer med konfidensbånd (P25-P75)
+    - EBITDA-utvikling over tid
+    - Inntekt vs OpEx sammenligning
+    - Kumulativ kontantstrøm-utvikling
     
     **Sensitivitet:**
     - Identifiser hvilke parametere som påvirker NPV mest
-    - Tornado-diagram viser topp 10 drivere
+    - Tornado-diagram med farger for positiv/negativ påvirkning
+    - Korrelasjonstabell med detaljert tolkning
+    
+    **Leverandører:**
+    - Volumfordeling og variabilitet per leverandør
+    - Prissammenligning og usikkerhet
+    - Total volumfordeling
+    
+    **Produksjon & Inntekt:**
+    - Inntektsfordeling per produktfraksjon
+    - Volumfordeling og prissammenligning
+    - Prosessutbytter og kapasitetsmetrikker
+    
+    **Kapasitetsutnyttelse:**
+    - Kapasitetsutnyttelse-fordeling
+    - Volum vs kapasitet analyse
+    - Nedetid-påvirkning
+    - Binding sannsynlighet
+    
+    **Lagerstatus:**
+    - Lagringsstatus (hvis aktivert)
+    - Lagringskapasitet og utnyttelse
+    
+    **Input-variabler:**
+    - Fordelinger for alle nøkkel-input
+    - Tidsvarierende variabler (månedlig)
+    - Prissammendrag med valutakonvertering
     
     ### 3. Parameterbeskrivelser
     
@@ -1532,13 +2019,10 @@ def render_documentation_tab():
     - Gir statistisk robuste estimater av forventet utfall og risiko
     
     **NPV-beregning:**
-    - Netto nåverdi av fremtidige kontantstrømmer
-    - Diskontert med kapitalkostnaden
+    - Netto nåverdi av alle fremtidige kontantstrømmer
+    - Diskontert med kapitalkostnaden (diskonteringsrente)
     - Inkluderer terminalverdi for verdi etter detaljert periode
-    
-    **IRR-beregning:**
-    - Intern rente som gir NPV = 0
-    - Kun beregnet for prosjekter med betydelig investering (>100k NOK)
+    - Justert for initial CAPEX-investering
     
     ### 5. Kontakt
     
