@@ -1298,24 +1298,34 @@ def render_supplier_analysis(df: pd.DataFrame):
         hovertemplate="<b>%{label}</b><br>Volum: %{value:,.0f} tonn/år<br>Andel: %{percent}<extra></extra>"
     ), row=1, col=1)
     
-    # 2. Bar chart - Volumvariabilitet (CV)
-    cv = [(std/mean*100) if mean > 0 else 0 for mean, std in zip(supplier_volumes, supplier_vol_std)]
-    fig.add_trace(go.Bar(
-        x=supplier_names,
-        y=cv,
-        marker_color=COLORS['accent'],
-        hovertemplate="<b>%{x}</b><br>CV: %{y:.1f}%<extra></extra>"
-    ), row=1, col=2)
-    fig.update_yaxes(title_text="Variasjon (%)", row=1, col=2)
+    # 2. Box plot - Volumvariabilitet
+    for i, col in enumerate(supplier_vol_cols):
+        name = col.replace('_volume', '').replace('_', ' ').title()
+        fig.add_trace(go.Box(
+            y=df[col],
+            name=name,
+            marker_color=COLORS['primary'],
+            boxmean='sd',
+            hovertemplate=f"<b>{name}</b><br>Volum: %{{y:,.0f}} tonn/år<extra></extra>",
+            showlegend=False
+        ), row=1, col=2)
+    fig.update_xaxes(ticktext=supplier_names, tickvals=list(range(len(supplier_names))), row=1, col=2)
+    fig.update_yaxes(title_text="Volum (tonn/år)", row=1, col=2)
     
-    # 3. Bar chart - Prisvariabilitet
-    fig.add_trace(go.Bar(
-        x=supplier_names,
-        y=supplier_prices,
-        error_y=dict(type='data', array=supplier_price_std),
-        marker_color=COLORS['primary'],
-        hovertemplate="<b>%{x}</b><br>Pris: %{y:,.0f} ± %{error_y.array:,.0f} NOK/tonn<extra></extra>"
-    ), row=2, col=1)
+    # 3. Box plot - Prisvariabilitet
+    for i, col in enumerate(supplier_vol_cols):
+        name = col.replace('_volume', '').replace('_', ' ').title()
+        price_col = col.replace('_volume', '_price')
+        if price_col in df.columns:
+            fig.add_trace(go.Box(
+                y=df[price_col],
+                name=name,
+                marker_color=COLORS['accent'],
+                boxmean='sd',
+                hovertemplate=f"<b>{name}</b><br>Pris: %{{y:,.0f}} NOK/tonn<extra></extra>",
+                showlegend=False
+            ), row=2, col=1)
+    fig.update_xaxes(ticktext=supplier_names, tickvals=list(range(len(supplier_names))), row=2, col=1)
     fig.update_yaxes(title_text="Pris (NOK/tonn)", row=2, col=1)
     
     # 4. Histogram - Total volumfordeling
@@ -1712,32 +1722,189 @@ def render_storage_analysis(df: pd.DataFrame):
     """Render lagerstatus-analyse."""
     st.subheader("Lagerstatus")
     
-    # Sjekk om lagerdata finnes
-    has_storage = 'storage_capacity_tonnes' in df.columns
+    st.write("""
+    **Lageroptimalisering for Deink-fraksjon**
     
-    if not has_storage or df.get('storage_capacity_tonnes', pd.Series([0])).mean() == 0:
-        st.info("Lagring er ikke aktivert for dette scenarioet.")
+    Lagring tillater utsettelse av salg til statistisk bedre prisperioder innenfor kapasitetsbegrensninger.
+    """)
+    
+    # Sjekk om lagerdata finnes
+    has_storage = 'storage_decisions' in df.columns and df['storage_decisions'].iloc[0] is not None
+    
+    if not has_storage:
+        st.info("💡 Lagring er ikke aktivert for dette scenarioet (kapasitet = 0)")
         st.write("For å aktivere lagring, sett `storage_capacity_tonnes` > 0 i konfigurasjonen.")
         return
     
-    # Sjekk om vi har detaljert lagerdata
-    has_detailed = any('storage' in col.lower() for col in df.columns)
-    
-    if not has_detailed:
-        st.warning("Detaljert lagerdata ikke tilgjengelig i simuleringen.")
-        st.write(f"Lagringskapasitet er satt til: {df['storage_capacity_tonnes'].mean():.0f} tonn")
-        return
-    
-    # Hvis vi har storage-relaterte kolonner, vis dem
-    storage_cols = [col for col in df.columns if 'storage' in col.lower()]
-    
-    if storage_cols:
-        st.write("**Tilgjengelige lagervariabler:**")
-        for col in storage_cols:
-            if df[col].dtype in ['int64', 'float64']:
-                st.write(f"- {col}: {df[col].mean():.2f} (gjennomsnitt)")
-    else:
-        st.info("Ingen detaljert lagerdata funnet i resultatene.")
+    try:
+        # Ekstraher storage data fra results
+        storage_data = []
+        for idx, row in df.iterrows():
+            storage_decisions = row['storage_decisions']
+            for period_idx, stats in enumerate(storage_decisions):
+                storage_data.append({
+                    'iteration': idx,
+                    'period': period_idx + 1,
+                    'month': (period_idx % 12) + 1,
+                    **stats
+                })
+        
+        storage_df = pd.DataFrame(storage_data)
+        
+        # Beregn inventory fra storage beslutninger
+        inventory_by_iter = {}
+        for iteration in range(len(df)):
+            inventory = 0.0
+            inventory_list = []
+            for period in range(len(df['storage_decisions'].iloc[iteration])):
+                stats = df['storage_decisions'].iloc[iteration][period]
+                if stats['storage_decision'] in ['store']:
+                    inventory += stats['deink_stored_tonnes']
+                elif stats['storage_decision'] in ['sell', 'force_sell_final']:
+                    inventory = 0.0
+                inventory_list.append(inventory)
+            inventory_by_iter[iteration] = inventory_list
+        
+        capacity = df['storage_capacity_tonnes'].iloc[0]
+        storage_cost = df['storage_cost_per_tonne_per_month'].iloc[0]
+        
+        st.write(f"✅ **Lagerdata:** {len(df)} iterasjoner, {len(df['storage_decisions'].iloc[0])} perioder")
+        st.write(f"📦 **Kapasitet:** {capacity:.0f} tonn | **Kostnad:** {storage_cost:.2f} NOK/tonn/måned")
+        
+        st.divider()
+        
+        # Lag 4 subplots
+        fig = make_subplots(
+            rows=2, cols=2,
+            subplot_titles=("Inventory Build-up Over Tid", "Lagerbeslutninger per Måned",
+                            "Kapasitetsutnyttelse Over Tid", "Lønnsomhet"),
+            specs=[[{"type": "xy"}, {"type": "xy"}],
+                   [{"type": "xy"}, {"type": "xy"}]]
+        )
+        
+        # 1. Inventory Build-up
+        periods = list(range(len(inventory_by_iter[0])))
+        inventory_mean = [np.mean([inventory_by_iter[i][p] for i in inventory_by_iter.keys()]) for p in periods]
+        inventory_p10 = [np.percentile([inventory_by_iter[i][p] for i in inventory_by_iter.keys()], 10) for p in periods]
+        inventory_p90 = [np.percentile([inventory_by_iter[i][p] for i in inventory_by_iter.keys()], 90) for p in periods]
+        
+        # Upper bound
+        fig.add_trace(go.Scatter(
+            x=periods, y=inventory_p90, mode='lines',
+            line=dict(width=0), showlegend=False, hoverinfo='skip'
+        ), row=1, col=1)
+        
+        # Lower bound with fill
+        fig.add_trace(go.Scatter(
+            x=periods, y=inventory_p10, mode='lines',
+            fill='tonexty', fillcolor='rgba(233, 153, 62, 0.2)',
+            line=dict(width=0), name='P10-P90', showlegend=False
+        ), row=1, col=1)
+        
+        # Mean line
+        fig.add_trace(go.Scatter(
+            x=periods, y=inventory_mean, mode='lines',
+            line=dict(color=COLORS['primary'], width=3), name='Gjennomsnitt',
+            showlegend=False, hovertemplate="Periode: %{x}<br>Lager: %{y:.1f} tonn<extra></extra>"
+        ), row=1, col=1)
+        
+        if capacity > 0:
+            fig.add_hline(y=capacity, line_dash="dash", line_color=COLORS['danger'],
+                         annotation_text=f"Kapasitet: {capacity:.0f}t", row=1, col=1)
+        
+        fig.update_xaxes(title_text="Periode (måneder)", row=1, col=1)
+        fig.update_yaxes(title_text="Lager (tonn)", row=1, col=1)
+        
+        # 2. Lagerbeslutninger per måned (stacked bar)
+        decision_counts = storage_df.groupby(['month', 'storage_decision']).size().unstack(fill_value=0)
+        decision_pct = decision_counts.div(decision_counts.sum(axis=1), axis=0) * 100
+        
+        months = ['Jan', 'Feb', 'Mar', 'Apr', 'Mai', 'Jun', 'Jul', 'Aug', 'Sep', 'Okt', 'Nov', 'Des']
+        
+        for decision in ['store', 'sell', 'force_sell_final']:
+            if decision in decision_pct.columns:
+                fig.add_trace(go.Bar(
+                    x=list(range(1, 13)),
+                    y=decision_pct[decision] if decision in decision_pct.columns else [0]*12,
+                    name=decision.replace('_', ' ').title(),
+                    showlegend=False,
+                    hovertemplate=f"{decision.title()}<br>Måned: %{{x}}<br>Andel: %{{y:.1f}}%<extra></extra>"
+                ), row=1, col=2)
+        
+        fig.update_xaxes(ticktext=months, tickvals=list(range(1, 13)), row=1, col=2)
+        fig.update_yaxes(title_text="Andel (%)", row=1, col=2)
+        fig.update_layout(barmode='stack')
+        
+        # 3. Kapasitetsutnyttelse over tid
+        if capacity > 0:
+            utilization_mean = [(np.mean([inventory_by_iter[i][p] for i in inventory_by_iter.keys()]) / capacity * 100) for p in periods]
+            utilization_max = [max([inventory_by_iter[i][p] for i in inventory_by_iter.keys()]) / capacity * 100 for p in periods]
+            
+            fig.add_trace(go.Scatter(
+                x=periods, y=utilization_mean, mode='lines',
+                line=dict(color=COLORS['primary'], width=3), name='Gj.snitt',
+                showlegend=False, hovertemplate="Periode: %{x}<br>Utnyttelse: %{y:.1f}%<extra></extra>"
+            ), row=2, col=1)
+            
+            fig.add_trace(go.Scatter(
+                x=periods, y=utilization_max, mode='lines',
+                line=dict(color=COLORS['danger'], width=2, dash='dot'), name='Maks',
+                showlegend=False, hovertemplate="Periode: %{x}<br>Maks: %{y:.1f}%<extra></extra>"
+            ), row=2, col=1)
+            
+            fig.add_hline(y=100, line_dash="dash", line_color='gray',
+                         annotation_text="Full kapasitet", row=2, col=1)
+        
+        fig.update_xaxes(title_text="Periode (måneder)", row=2, col=1)
+        fig.update_yaxes(title_text="Utnyttelse (%)", row=2, col=1)
+        
+        # 4. Lønnsomhet (simplified - just show decision distribution)
+        total_decisions = len(storage_df)
+        store_pct = (storage_df['storage_decision'] == 'store').sum() / total_decisions * 100
+        sell_pct = (storage_df['storage_decision'] == 'sell').sum() / total_decisions * 100
+        force_sell_pct = (storage_df['storage_decision'] == 'force_sell_final').sum() / total_decisions * 100
+        
+        fig.add_trace(go.Bar(
+            x=['Lagre', 'Selge', 'Tvangsselg'],
+            y=[store_pct, sell_pct, force_sell_pct],
+            marker_color=[COLORS['success'], COLORS['primary'], COLORS['danger']],
+            showlegend=False,
+            hovertemplate="<b>%{x}</b><br>Andel: %{y:.1f}%<extra></extra>"
+        ), row=2, col=2)
+        
+        fig.update_xaxes(title_text="Beslutningstype", row=2, col=2)
+        fig.update_yaxes(title_text="Andel av beslutninger (%)", row=2, col=2)
+        
+        fig.update_layout(
+            height=800,
+            showlegend=False
+        )
+        
+        st.plotly_chart(fig, use_container_width=True)
+        
+        # Statistikk
+        st.write("**Lagerstatistikk:**")
+        col1, col2, col3 = st.columns(3)
+        
+        with col1:
+            max_inventory = max(inventory_mean)
+            utilization = (max_inventory / capacity * 100) if capacity > 0 else 0
+            st.metric("Topp Lager", f"{max_inventory:.1f} tonn")
+            st.metric("Topp Utnyttelse", f"{utilization:.1f}%")
+        
+        with col2:
+            st.metric("Lagre-beslutninger", f"{store_pct:.1f}%")
+            st.metric("Selge-beslutninger", f"{sell_pct:.1f}%")
+        
+        with col3:
+            mean_util = np.mean(utilization_mean) if capacity > 0 else 0
+            st.metric("Gj.snitt Utnyttelse", f"{mean_util:.1f}%")
+            periods_at_cap = sum([1 for u in utilization_max if u >= 99]) if capacity > 0 else 0
+            st.metric("Perioder ved kapasitet", f"{periods_at_cap} / {len(periods)}")
+        
+    except Exception as e:
+        st.error(f"Feil ved generering av lageranalyse: {str(e)}")
+        st.write("Dette kan skyldes manglende eller ugyldig lagerdata i simuleringen.")
 
 
 def render_input_variables(df: pd.DataFrame, scenario: dict = None):
