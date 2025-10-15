@@ -1999,50 +1999,118 @@ def render_storage_analysis(df: pd.DataFrame):
         st.write(f"✅ **Lagerdata:** {len(df)} iterasjoner, {len(df['storage_decisions'].iloc[0])} perioder")
         st.write(f"📦 **Kapasitet:** {capacity:.0f} tonn | **Kostnad:** {storage_cost:.2f} NOK/tonn/måned")
         
-        # DIAGNOSTIC: Show storage decision summary
-        st.write("### 💰 Lagerøkonomi - Totalregnskap")
+        # DIAGNOSTIC: Show storage economics
+        st.write("### 💰 Lagerøkonomi")
         
-        # BEREGN TOTALREGNSKAP
-        # 1. Prisgevinst: price_differential × sold_tonnes (kun for SELL/FORCE_SELL)
-        sell_mask = storage_df['storage_decision'].isin(['sell', 'force_sell_final'])
-        price_gain = (storage_df.loc[sell_mask, 'price_differential'] * 
-                     storage_df.loc[sell_mask, 'deink_sold_tonnes']).sum()
+        # Beregn per-iterasjon gjennomsnitt
+        n_iters = len(df)
+        n_periods = len(df['storage_decisions'].iloc[0])
         
-        # 2. Lagerkostnader: storage_cost_incurred (alle perioder)
-        storage_costs = storage_df['storage_cost_incurred'].sum()
+        # Total storage costs (sum over all iterations and periods)
+        total_storage_costs = storage_df['storage_cost_incurred'].sum()
+        avg_cost_per_iter = total_storage_costs / n_iters
+        avg_cost_per_period = storage_df['storage_cost_incurred'].mean()
         
-        # 3. Netto
-        net_profit = price_gain - storage_costs
-        
-        # VIS NØKKELTALL
+        # Vis nøkkeltall (per iterasjon)
         col1, col2, col3 = st.columns(3)
         with col1:
             st.metric(
-                "Prisgevinst fra Lagring", 
-                f"{price_gain:,.0f} NOK",
-                delta="Inntjening" if price_gain > 0 else "Tap",
-                delta_color="normal" if price_gain > 0 else "inverse"
+                "Gj.snitt Lagerkostnad per Iterasjon", 
+                f"{avg_cost_per_iter:,.0f} NOK",
+                delta="Over hele simuleringsperioden"
             )
         with col2:
             st.metric(
-                "Lagerkostnader", 
-                f"{storage_costs:,.0f} NOK",
-                delta="Kostnad",
-                delta_color="inverse"
+                "Gj.snitt Kostnad per Periode", 
+                f"{avg_cost_per_period:,.0f} NOK",
+                delta=f"Totalt {n_periods} perioder"
             )
         with col3:
+            pct_with_storage = (storage_df['deink_stored_tonnes'] > 0).sum() / len(storage_df) * 100
             st.metric(
-                "Netto Lagereffekt", 
-                f"{net_profit:,.0f} NOK",
-                delta="Overskudd" if net_profit > 0 else "Underskudd",
-                delta_color="normal" if net_profit > 0 else "inverse"
+                "Perioder med Lagring", 
+                f"{pct_with_storage:.1f}%",
+                delta=f"{(storage_df['deink_stored_tonnes'] > 0).sum():,} av {len(storage_df):,}"
             )
         
-        st.caption("""
-        **Prisgevinst:** Differansen mellom pris ved lagring vs. pris ved salg (kun realiserte gevinster ved SELGE-beslutninger)  
-        **Lagerkostnader:** Total kostnad for å holde lager over alle perioder  
-        **Netto:** Prisgevinst minus lagerkostnader (ikke inkludert OpEx eller diskontering)
-        """)
+        st.caption("💡 **Netto effekt på lønnsomhet:** Sammenlign NPV med/uten lager i 'Finansielle Metrikker'-fanen.")
+        
+        # PLOT: Akkumulerte kostnader og lager-nivå over tid
+        st.write("**Lagerkostnader og Inventory Over Tid:**")
+        
+        # Beregn akkumulerte kostnader per periode (gjennomsnitt over iterasjoner)
+        cumulative_costs_by_period = []
+        inventory_by_period = []
+        
+        for period_idx in range(n_periods):
+            period_df = storage_df[storage_df['period'] == period_idx + 1]
+            cumulative_cost = period_df['storage_cost_incurred'].cumsum().iloc[-1] if len(period_df) > 0 else 0
+            avg_inventory = period_df['iteration'].apply(lambda i: inventory_by_iter[i][period_idx]).mean() if period_idx in range(len(inventory_by_iter[0])) else 0
+            
+            cumulative_costs_by_period.append(cumulative_cost / n_iters)  # Gjennomsnitt per iterasjon
+            inventory_by_period.append(avg_inventory)
+        
+        # Faktisk, la oss bare beregne det enklere:
+        # Per iterasjon: akkumuler storage_cost_incurred over perioder
+        cumulative_costs_per_iter = {}
+        for iter_idx in range(n_iters):
+            iter_data = [df['storage_decisions'].iloc[iter_idx][p]['storage_cost_incurred'] for p in range(n_periods)]
+            cumulative_costs_per_iter[iter_idx] = np.cumsum(iter_data)
+        
+        # Gjennomsnitt og percentiler
+        periods_range = list(range(n_periods))
+        cumulative_mean = [np.mean([cumulative_costs_per_iter[i][p] for i in range(n_iters)]) for p in periods_range]
+        cumulative_p10 = [np.percentile([cumulative_costs_per_iter[i][p] for i in range(n_iters)], 10) for p in periods_range]
+        cumulative_p90 = [np.percentile([cumulative_costs_per_iter[i][p] for i in range(n_iters)], 90) for p in periods_range]
+        
+        inventory_mean = [np.mean([inventory_by_iter[i][p] for i in range(n_iters)]) for p in periods_range]
+        
+        # Lag 2-panel figure
+        fig = make_subplots(
+            rows=1, cols=2,
+            subplot_titles=("Akkumulerte Lagerkostnader", "Gjennomsnittlig Inventory-nivå"),
+            specs=[[{"type": "xy"}, {"type": "xy"}]]
+        )
+        
+        # Plot 1: Akkumulerte kostnader
+        fig.add_trace(go.Scatter(
+            x=periods_range, y=cumulative_p90, mode='lines',
+            line=dict(width=0), showlegend=False, hoverinfo='skip',
+            fillcolor='rgba(225, 0, 37, 0.2)'
+        ), row=1, col=1)
+        
+        fig.add_trace(go.Scatter(
+            x=periods_range, y=cumulative_p10, mode='lines',
+            fill='tonexty', fillcolor='rgba(225, 0, 37, 0.2)',
+            line=dict(width=0), showlegend=False, name='P10-P90'
+        ), row=1, col=1)
+        
+        fig.add_trace(go.Scatter(
+            x=periods_range, y=cumulative_mean, mode='lines',
+            line=dict(color=COLORS['danger'], width=2),
+            name='Gjennomsnitt', hovertemplate='<b>Periode %{x}</b><br>Akkumulert kostnad: %{y:,.0f} NOK<extra></extra>'
+        ), row=1, col=1)
+        
+        # Plot 2: Inventory
+        fig.add_trace(go.Scatter(
+            x=periods_range, y=inventory_mean, mode='lines',
+            line=dict(color=COLORS['primary'], width=2),
+            fill='tozeroy', fillcolor='rgba(225, 0, 37, 0.1)',
+            name='Gj.snitt Inventory', hovertemplate='<b>Periode %{x}</b><br>Inventory: %{y:.1f} tonn<extra></extra>'
+        ), row=1, col=2)
+        
+        # Add capacity line
+        fig.add_hline(y=capacity, line_dash="dash", line_color='red',
+                     annotation_text=f"Kapasitet: {capacity:.0f} tonn",
+                     row=1, col=2)
+        
+        fig.update_xaxes(title_text="Periode (måned)", row=1, col=1)
+        fig.update_xaxes(title_text="Periode (måned)", row=1, col=2)
+        fig.update_yaxes(title_text="Akkumulert Kostnad (NOK)", row=1, col=1)
+        fig.update_yaxes(title_text="Inventory (tonn)", row=1, col=2)
+        
+        fig.update_layout(height=400, showlegend=False)
+        st.plotly_chart(fig, use_container_width=True)
         
         st.divider()
         
