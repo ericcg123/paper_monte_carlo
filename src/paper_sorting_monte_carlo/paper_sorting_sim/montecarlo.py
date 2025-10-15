@@ -153,9 +153,10 @@ def run_monte_carlo(scenario: Scenario, n_iter: int = 1000, seed: Optional[int] 
         deink_inventory = 0.0  # Current inventory in tonnes
         storage_decisions = []  # Track storage stats per period
         
-        # Calculate the range for terminal value averaging (last 2-3 years for stability)
-        terminal_lookback_years = min(3, scenario.years)  # Use 3 years or all available
-        terminal_start_period = (scenario.years - terminal_lookback_years) * 12 + 1  # First month of lookback period
+        # Calculate terminal value from ALL operational years (excluding capex period)
+        # This avoids: (1) capex distortion, (2) end-of-period artifacts (forced inventory sales)
+        # Strategy: Average FCF from month 1 (first operational month) through end of simulation
+        terminal_start_period = 1  # Start from first operational month (month 0 is capex)
         terminal_end_period = scenario.years * 12  # Last month of simulation
         
         for period in range(total_periods):
