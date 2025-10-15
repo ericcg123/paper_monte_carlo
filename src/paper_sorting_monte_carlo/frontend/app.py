@@ -27,6 +27,14 @@ from paper_sorting_sim.io import load_scenario
 from paper_sorting_sim.montecarlo import run_monte_carlo
 from paper_sorting_sim.models import Scenario
 
+# Import analysefunksjoner
+from analysis import (
+    analyze_financial_metrics,
+    analyze_suppliers,
+    analyze_cash_flows_over_time,
+    analyze_capacity_constraints
+)
+
 # Import autentisering
 from auth import check_authentication, logout
 
@@ -799,31 +807,81 @@ def render_financial_metrics(df: pd.DataFrame):
     """Render finansielle metrikker."""
     st.subheader("Finansielle Metrikker")
     
+    # Lag subplots: NPV Distribution og NPV vs Terminal Value
+    fig = make_subplots(
+        rows=1, cols=2,
+        subplot_titles=("NPV-fordeling", "NPV vs Terminalverdi")
+    )
+    
     # NPV-fordeling
-    fig = go.Figure()
+    fig.add_trace(
+        go.Histogram(
+            x=df['npv'],
+            name='NPV',
+            nbinsx=50,
+            marker_color=COLORS['primary'],
+            opacity=0.7,
+            hovertemplate="NPV: %{x:,.0f} NOK<br>Frekvens: %{y}<extra></extra>"
+        ),
+        row=1, col=1
+    )
     
-    fig.add_trace(go.Histogram(
-        x=df['npv'],
-        name='NPV',
-        nbinsx=50,
-        marker_color=COLORS['primary']
-    ))
-    
-    # Legg til vertikale linjer for percentiler
+    # Legg til vertikale linjer for percentiler (NPV)
     p25 = df['npv'].quantile(0.25)
     p50 = df['npv'].quantile(0.50)
     p75 = df['npv'].quantile(0.75)
+    npv_mean = df['npv'].mean()
     
-    fig.add_vline(x=p25, line_dash="dash", line_color="gray", annotation_text="P25")
-    fig.add_vline(x=p50, line_dash="dash", line_color="black", annotation_text="Median")
-    fig.add_vline(x=p75, line_dash="dash", line_color="gray", annotation_text="P75")
-    fig.add_vline(x=0, line_dash="solid", line_color="red", annotation_text="NPV=0")
+    fig.add_vline(x=npv_mean, line_dash="dash", line_color=COLORS['secondary'], 
+                  annotation_text=f"μ={format_number(npv_mean)}", row=1, col=1)
+    fig.add_vline(x=0, line_dash="solid", line_color="red", annotation_text="NPV=0", row=1, col=1)
+    
+    # NPV vs Terminal Value scatter
+    if 'terminal_value' in df.columns:
+        fig.add_trace(
+            go.Scatter(
+                x=df['terminal_value'],
+                y=df['npv'],
+                mode='markers',
+                marker=dict(
+                    size=4,
+                    color=df['npv'],
+                    colorscale='RdYlGn',
+                    showscale=True,
+                    colorbar=dict(title="NPV", x=1.15),
+                    opacity=0.6
+                ),
+                hovertemplate="Terminalverdi: %{x:,.0f}<br>NPV: %{y:,.0f}<extra></extra>",
+                name='NPV vs TV'
+            ),
+            row=1, col=2
+        )
+        
+        # Legg til trendlinje
+        z = np.polyfit(df['terminal_value'], df['npv'], 1)
+        p = np.poly1d(z)
+        x_trend = np.linspace(df['terminal_value'].min(), df['terminal_value'].max(), 100)
+        
+        fig.add_trace(
+            go.Scatter(
+                x=x_trend,
+                y=p(x_trend),
+                mode='lines',
+                line=dict(color='red', dash='dash'),
+                name='Trend',
+                hoverinfo='skip'
+            ),
+            row=1, col=2
+        )
+    
+    fig.update_xaxes(title_text="NPV (NOK)", row=1, col=1)
+    fig.update_yaxes(title_text="Frekvens", row=1, col=1)
+    fig.update_xaxes(title_text="Terminalverdi (NOK)", row=1, col=2)
+    fig.update_yaxes(title_text="NPV (NOK)", row=1, col=2)
     
     fig.update_layout(
-        title="NPV-fordeling",
-        xaxis_title="NPV (NOK)",
-        yaxis_title="Frekvens",
-        height=400
+        height=500,
+        showlegend=False
     )
     
     st.plotly_chart(fig, use_container_width=True)
@@ -862,14 +920,14 @@ def render_financial_metrics(df: pd.DataFrame):
 
 
 def render_cashflow_analysis(df: pd.DataFrame):
-    """Render kontantstrøm-analyse."""
+    """Render kontantstrøm-analyse med 4 subplots."""
     st.subheader("Kontantstrøm-analyse")
     
     if 'monthly_cashflows' not in df.columns or df['monthly_cashflows'].iloc[0] is None:
         st.warning("Kontantstrøm-data ikke tilgjengelig")
         return
     
-    # Hent månedlige kontantstrømmer
+    # Hent månedlige data
     cashflows_matrix = np.array([row for row in df['monthly_cashflows'].values])
     
     # Beregn statistikk
@@ -879,43 +937,136 @@ def render_cashflow_analysis(df: pd.DataFrame):
     
     months = list(range(len(mean_cf)))
     
-    # Plot
-    fig = go.Figure()
+    # Kumulativ kontantstrøm
+    cumulative_cf = np.cumsum(cashflows_matrix, axis=1)
+    mean_cumulative = cumulative_cf.mean(axis=0)
+    p25_cumulative = np.percentile(cumulative_cf, 25, axis=0)
+    p75_cumulative = np.percentile(cumulative_cf, 75, axis=0)
+    
+    # Hent revenue og opex hvis tilgjengelig
+    has_revenue = 'monthly_revenues' in df.columns and df['monthly_revenues'].iloc[0] is not None
+    has_opex = 'monthly_opex' in df.columns and df['monthly_opex'].iloc[0] is not None
+    
+    if has_revenue and has_opex:
+        revenue_matrix = np.array([row for row in df['monthly_revenues'].values])
+        opex_matrix = np.array([row for row in df['monthly_opex'].values])
+        mean_revenue = revenue_matrix.mean(axis=0)
+        mean_opex = opex_matrix.mean(axis=0)
+        ebitda_matrix = revenue_matrix + opex_matrix  # opex er negativ
+        mean_ebitda = ebitda_matrix.mean(axis=0)
+        p25_ebitda = np.percentile(ebitda_matrix, 25, axis=0)
+        p75_ebitda = np.percentile(ebitda_matrix, 75, axis=0)
+    else:
+        has_revenue = False
+        has_opex = False
+    
+    # Lag 4 subplots
+    fig = make_subplots(
+        rows=2, cols=2,
+        subplot_titles=("Fri Kontantstrøm Over Tid", "EBITDA Over Tid",
+                        "Inntekt vs OpEx", "Kumulativ Kontantstrøm"),
+        vertical_spacing=0.12
+    )
+    
+    # 1. Free Cash Flow
+    fig.add_trace(go.Scatter(
+        x=months, y=p75_cf, fill=None, mode='lines',
+        line_color='lightgray', showlegend=False, name='P75'
+    ), row=1, col=1)
     
     fig.add_trace(go.Scatter(
-        x=months,
-        y=p75_cf,
-        fill=None,
-        mode='lines',
-        line_color='lightgray',
-        name='P75',
-        showlegend=False
-    ))
-    
-    fig.add_trace(go.Scatter(
-        x=months,
-        y=p25_cf,
-        fill='tonexty',
-        mode='lines',
-        line_color='lightgray',
-        name='P25-P75 range',
+        x=months, y=p25_cf, fill='tonexty', mode='lines',
+        line_color='lightgray', name='P25-P75', 
         fillcolor='rgba(128, 128, 128, 0.2)'
-    ))
+    ), row=1, col=1)
     
     fig.add_trace(go.Scatter(
-        x=months,
-        y=mean_cf,
-        mode='lines',
-        line_color=COLORS['primary'],
-        line_width=2,
-        name='Gjennomsnitt'
-    ))
+        x=months, y=mean_cf, mode='lines',
+        line=dict(color=COLORS['primary'], width=2), name='Gjennomsnitt FCF'
+    ), row=1, col=1)
+    
+    fig.add_hline(y=0, line_dash="dash", line_color="red", row=1, col=1)
+    
+    # 2. EBITDA Over Time (hvis tilgjengelig)
+    if has_revenue and has_opex:
+        fig.add_trace(go.Scatter(
+            x=months, y=p75_ebitda, fill=None, mode='lines',
+            line_color='lightblue', showlegend=False
+        ), row=1, col=2)
+        
+        fig.add_trace(go.Scatter(
+            x=months, y=p25_ebitda, fill='tonexty', mode='lines',
+            line_color='lightblue', name='P25-P75 EBITDA',
+            fillcolor='rgba(173, 216, 230, 0.2)'
+        ), row=1, col=2)
+        
+        fig.add_trace(go.Scatter(
+            x=months, y=mean_ebitda, mode='lines',
+            line=dict(color='blue', width=2), name='Gjennomsnitt EBITDA'
+        ), row=1, col=2)
+        
+        fig.add_hline(y=0, line_dash="dash", line_color="red", row=1, col=2)
+    else:
+        fig.add_annotation(
+            text="EBITDA-data ikke tilgjengelig",
+            xref="x2", yref="y2", x=0.5, y=0.5,
+            showarrow=False, row=1, col=2
+        )
+    
+    # 3. Revenue vs OpEx
+    if has_revenue and has_opex:
+        fig.add_trace(go.Scatter(
+            x=months, y=mean_revenue, mode='lines',
+            line=dict(color='green', width=2), name='Inntekt'
+        ), row=2, col=1)
+        
+        fig.add_trace(go.Scatter(
+            x=months, y=mean_opex, mode='lines',
+            line=dict(color='orange', width=2), name='OpEx'
+        ), row=2, col=1)
+        
+        fig.add_hline(y=0, line_dash="dash", line_color="gray", row=2, col=1)
+    else:
+        fig.add_annotation(
+            text="Inntekt/OpEx-data ikke tilgjengelig",
+            xref="x3", yref="y3", x=0.5, y=0.5,
+            showarrow=False, row=2, col=1
+        )
+    
+    # 4. Cumulative Cash Flow
+    fig.add_trace(go.Scatter(
+        x=months, y=p75_cumulative, fill=None, mode='lines',
+        line_color='lightgray', showlegend=False
+    ), row=2, col=2)
+    
+    fig.add_trace(go.Scatter(
+        x=months, y=p25_cumulative, fill='tonexty', mode='lines',
+        line_color='lightgray', name='P25-P75 Kumulativ',
+        fillcolor='rgba(128, 128, 128, 0.2)'
+    ), row=2, col=2)
+    
+    fig.add_trace(go.Scatter(
+        x=months, y=mean_cumulative, mode='lines',
+        line=dict(color=COLORS['accent'], width=2), name='Kumulativ FCF'
+    ), row=2, col=2)
+    
+    fig.add_hline(y=0, line_dash="dash", line_color="red", row=2, col=2)
+    
+    # Oppdater akser
+    fig.update_xaxes(title_text="Måned", row=1, col=1)
+    fig.update_xaxes(title_text="Måned", row=1, col=2)
+    fig.update_xaxes(title_text="Måned", row=2, col=1)
+    fig.update_xaxes(title_text="Måned", row=2, col=2)
+    
+    fig.update_yaxes(title_text="FCF (NOK)", row=1, col=1)
+    fig.update_yaxes(title_text="EBITDA (NOK)", row=1, col=2)
+    fig.update_yaxes(title_text="NOK", row=2, col=1)
+    fig.update_yaxes(title_text="Kumulativ FCF (NOK)", row=2, col=2)
     
     fig.update_layout(
-        title="Månedlig Kontantstrøm",
-        xaxis_title="Måned",
-        yaxis_title="Kontantstrøm (NOK)",
-        height=400
+        height=800,
+        showlegend=True,
+        legend=dict(orientation="h", yanchor="bottom", y=-0.15, xanchor="center", x=0.5)
     )
     
     st.plotly_chart(fig, use_container_width=True)
@@ -971,56 +1122,230 @@ def render_sensitivity_analysis(df: pd.DataFrame):
 
 
 def render_supplier_analysis(df: pd.DataFrame):
-    """Render leverandøranalyse."""
+    """Render leverandøranalyse med pie chart og tabeller."""
     st.subheader("Leverandøranalyse")
     
-    # Finn leverandør-kolonner
-    supplier_vol_cols = [col for col in df.columns if '_volume' in col and 'bir' in col.lower()]
-    supplier_price_cols = [col for col in df.columns if '_price' in col and 'bir' in col.lower()]
+    # Finn alle leverandør-kolonner (ikke bare 'bir')
+    supplier_vol_cols = [col for col in df.columns if col.endswith('_volume') and col != 'upstream_volume']
+    supplier_price_cols = [col for col in df.columns if col.endswith('_price') and not col.startswith('upstream')]
     
     if not supplier_vol_cols:
         st.warning("Ingen leverandørdata tilgjengelig")
         return
     
-    # Volumfordeling
+    # Lag subplot med pie chart og tabeller
+    fig = make_subplots(
+        rows=2, cols=2,
+        subplot_titles=("Volumfordeling per Leverandør", "Volumvariabilitet",
+                        "Prisvariabilitet", "Total Volumfordeling"),
+        specs=[[{"type": "domain"}, {"type": "xy"}],
+               [{"type": "xy"}, {"type": "xy"}]]
+    )
+    
+    # Data for plots
+    supplier_names = []
+    supplier_volumes = []
+    supplier_vol_std = []
+    supplier_prices = []
+    supplier_price_std = []
+    
+    for col in supplier_vol_cols:
+        name = col.replace('_volume', '').replace('_', ' ').title()
+        supplier_names.append(name)
+        supplier_volumes.append(df[col].mean())
+        supplier_vol_std.append(df[col].std())
+        
+        # Finn tilhørende pris
+        price_col = col.replace('_volume', '_price')
+        if price_col in df.columns:
+            supplier_prices.append(df[price_col].mean())
+            supplier_price_std.append(df[price_col].std())
+        else:
+            supplier_prices.append(0)
+            supplier_price_std.append(0)
+    
+    # 1. Pie chart - Volumfordeling
+    fig.add_trace(go.Pie(
+        labels=supplier_names,
+        values=supplier_volumes,
+        hole=0.3,
+        hovertemplate="<b>%{label}</b><br>Volum: %{value:,.0f} tonn/år<br>Andel: %{percent}<extra></extra>"
+    ), row=1, col=1)
+    
+    # 2. Bar chart - Volumvariabilitet (CV)
+    cv = [(std/mean*100) if mean > 0 else 0 for mean, std in zip(supplier_volumes, supplier_vol_std)]
+    fig.add_trace(go.Bar(
+        x=supplier_names,
+        y=cv,
+        marker_color=COLORS['accent'],
+        hovertemplate="<b>%{x}</b><br>CV: %{y:.1f}%<extra></extra>"
+    ), row=1, col=2)
+    fig.update_yaxes(title_text="Variasjon (%)", row=1, col=2)
+    
+    # 3. Bar chart - Prisvariabilitet
+    fig.add_trace(go.Bar(
+        x=supplier_names,
+        y=supplier_prices,
+        error_y=dict(type='data', array=supplier_price_std),
+        marker_color=COLORS['primary'],
+        hovertemplate="<b>%{x}</b><br>Pris: %{y:,.0f} ± %{error_y.array:,.0f} NOK/tonn<extra></extra>"
+    ), row=2, col=1)
+    fig.update_yaxes(title_text="Pris (NOK/tonn)", row=2, col=1)
+    
+    # 4. Histogram - Total volumfordeling
+    total_upstream = df.get('upstream_volume', pd.Series([sum(supplier_volumes)] * len(df)))
+    fig.add_trace(go.Histogram(
+        x=total_upstream,
+        nbinsx=30,
+        marker_color=COLORS['secondary'],
+        hovertemplate="Total volum: %{x:,.0f} tonn<br>Frekvens: %{y}<extra></extra>"
+    ), row=2, col=2)
+    fig.update_xaxes(title_text="Total volum (tonn/år)", row=2, col=2)
+    fig.update_yaxes(title_text="Frekvens", row=2, col=2)
+    
+    fig.update_layout(
+        height=800,
+        showlegend=False
+    )
+    
+    st.plotly_chart(fig, use_container_width=True)
+    
+    # Tabeller under plottet
+    st.write("**Detaljert Leverandøroversikt**")
     col1, col2 = st.columns(2)
     
     with col1:
-        st.write("**Gjennomsnittlig Volum per Leverandør**")
-        vol_data = []
-        for col in supplier_vol_cols:
-            name = col.replace('_volume', '').replace('_', ' ').title()
-            vol_data.append({
-                'Leverandør': name,
-                'Volum (tonn/år)': df[col].mean()
-            })
-        
-        vol_df = pd.DataFrame(vol_data)
-        st.dataframe(vol_df, hide_index=True)
+        st.write("**Volum**")
+        vol_df = pd.DataFrame({
+            'Leverandør': supplier_names,
+            'Gjennomsnitt (tonn/år)': [f"{v:,.0f}" for v in supplier_volumes],
+            'Std.avvik': [f"{s:,.0f}" for s in supplier_vol_std],
+            'Andel': [f"{v/sum(supplier_volumes)*100:.1f}%" for v in supplier_volumes]
+        })
+        st.dataframe(vol_df, hide_index=True, use_container_width=True)
     
     with col2:
-        st.write("**Gjennomsnittlig Pris per Leverandør**")
-        price_data = []
-        for col in supplier_price_cols:
-            name = col.replace('_price', '').replace('_', ' ').title()
-            if col in df.columns:
-                price_data.append({
-                    'Leverandør': name,
-                    'Pris (NOK/tonn)': df[col].mean()
-                })
-        
-        price_df = pd.DataFrame(price_data)
-        st.dataframe(price_df, hide_index=True)
+        st.write("**Priser**")
+        price_df = pd.DataFrame({
+            'Leverandør': supplier_names,
+            'Gjennomsnitt (NOK/tonn)': [f"{p:,.0f}" for p in supplier_prices],
+            'Std.avvik': [f"{s:,.0f}" for s in supplier_price_std]
+        })
+        st.dataframe(price_df, hide_index=True, use_container_width=True)
 
 
 def render_operational_metrics(df: pd.DataFrame):
-    """Render operasjonelle metrikker."""
+    """Render operasjonelle metrikker med detaljerte plots."""
     st.subheader("Operasjonelle Metrikker")
     
+    # Sjekk hvilke data som er tilgjengelig
+    has_yields = all(col in df.columns for col in ['deink_yield', 'occ_yield', 'beverage_carton_yield'])
+    has_capacity = 'sorting_capacity_tonnes_per_hour' in df.columns
+    has_prices = all(col in df.columns for col in ['deink_price', 'occ_price', 'beverage_carton_price'])
+    has_volumes = 'upstream_volume' in df.columns
+    
+    if not (has_yields or has_capacity):
+        st.warning("Operasjonelle data ikke tilgjengelig")
+        return
+    
+    # 1. Inntektsfordeling per produktfraksjon (hvis mulig)
+    if has_yields and has_prices and has_volumes:
+        st.write("**Inntektsfordeling per Produktfraksjon**")
+        
+        # Beregn volumet per fraksjon
+        deink_vol = df['upstream_volume'] * df['deink_yield']
+        occ_vol = df['upstream_volume'] * df['occ_yield']
+        bc_vol = df['upstream_volume'] * df['beverage_carton_yield']
+        
+        # Beregn inntekt per fraksjon (årlig)
+        deink_revenue = deink_vol * df['deink_price']
+        occ_revenue = occ_vol * df['occ_price']
+        bc_revenue = bc_vol * df['beverage_carton_price']
+        
+        # Gjennomsnittlige verdier
+        avg_deink_rev = deink_revenue.mean()
+        avg_occ_rev = occ_revenue.mean()
+        avg_bc_rev = bc_revenue.mean()
+        total_rev = avg_deink_rev + avg_occ_rev + avg_bc_rev
+        
+        # Mix revenue (hvis tilgjengelig)
+        if 'mix_price' in df.columns:
+            # Beregn mix yield som residual
+            mix_yield = 1 - (df['deink_yield'] + df['occ_yield'] + df['beverage_carton_yield'])
+            mix_vol = df['upstream_volume'] * mix_yield
+            mix_revenue = mix_vol * df['mix_price']
+            avg_mix_rev = mix_revenue.mean()
+            total_rev += avg_mix_rev
+        else:
+            avg_mix_rev = 0
+        
+        # Lag subplots
+        fig = make_subplots(
+            rows=2, cols=2,
+            subplot_titles=("Inntektsfordeling", "Volumfordeling",
+                            "Prissammenligning (NOK/tonn)", "Inntekt per Fraksjon"),
+            specs=[[{"type": "domain"}, {"type": "domain"}],
+                   [{"type": "xy"}, {"type": "xy"}]]
+        )
+        
+        # Pie charts
+        fractions = ['Deink', 'OCC', 'Drikkekarton']
+        revenues = [avg_deink_rev, avg_occ_rev, avg_bc_rev]
+        volumes_avg = [deink_vol.mean(), occ_vol.mean(), bc_vol.mean()]
+        prices_avg = [df['deink_price'].mean(), df['occ_price'].mean(), df['beverage_carton_price'].mean()]
+        
+        if avg_mix_rev > 0:
+            fractions.append('Mix')
+            revenues.append(avg_mix_rev)
+            volumes_avg.append(mix_vol.mean())
+            prices_avg.append(df['mix_price'].mean())
+        
+        # 1. Revenue pie
+        fig.add_trace(go.Pie(
+            labels=fractions,
+            values=revenues,
+            hole=0.3,
+            hovertemplate="<b>%{label}</b><br>Inntekt: %{value:,.0f} NOK/år<br>Andel: %{percent}<extra></extra>"
+        ), row=1, col=1)
+        
+        # 2. Volume pie
+        fig.add_trace(go.Pie(
+            labels=fractions,
+            values=volumes_avg,
+            hole=0.3,
+            hovertemplate="<b>%{label}</b><br>Volum: %{value:,.0f} tonn/år<br>Andel: %{percent}<extra></extra>"
+        ), row=1, col=2)
+        
+        # 3. Price comparison bar
+        fig.add_trace(go.Bar(
+            x=fractions,
+            y=prices_avg,
+            marker_color=[COLORS['primary'], COLORS['accent'], COLORS['secondary'], '#7F8284'][:len(fractions)],
+            hovertemplate="<b>%{x}</b><br>Pris: %{y:,.0f} NOK/tonn<extra></extra>"
+        ), row=2, col=1)
+        fig.update_yaxes(title_text="Pris (NOK/tonn)", row=2, col=1)
+        
+        # 4. Revenue bar
+        fig.add_trace(go.Bar(
+            x=fractions,
+            y=revenues,
+            marker_color=[COLORS['primary'], COLORS['accent'], COLORS['secondary'], '#7F8284'][:len(fractions)],
+            hovertemplate="<b>%{x}</b><br>Inntekt: %{y:,.0f} NOK/år<extra></extra>"
+        ), row=2, col=2)
+        fig.update_yaxes(title_text="Inntekt (NOK/år)", row=2, col=2)
+        
+        fig.update_layout(
+            height=700,
+            showlegend=False
+        )
+        
+        st.plotly_chart(fig, use_container_width=True)
+    
+    # 2. Prosessutbytter og Kapasitet (tabeller)
     col1, col2 = st.columns(2)
     
     with col1:
-        if 'deink_yield' in df.columns:
+        if has_yields:
             st.write("**Prosessutbytter (gjennomsnitt)**")
             yields_df = pd.DataFrame({
                 "Fraksjon": ["Deink", "OCC", "Drikkekarton"],
@@ -1030,10 +1355,10 @@ def render_operational_metrics(df: pd.DataFrame):
                     f"{df['beverage_carton_yield'].mean() * 100:.1f}%"
                 ]
             })
-            st.dataframe(yields_df, hide_index=True)
+            st.dataframe(yields_df, hide_index=True, use_container_width=True)
     
     with col2:
-        if 'sorting_capacity_tonnes_per_hour' in df.columns:
+        if has_capacity:
             st.write("**Kapasitet**")
             capacity_df = pd.DataFrame({
                 "Metrikk": ["Sorteringskapasitet", "Effektivitet", "Nedetid"],
@@ -1043,7 +1368,7 @@ def render_operational_metrics(df: pd.DataFrame):
                     f"{df.get('unforeseen_downtime_percentage', pd.Series([0.15])).mean() * 100:.0f}%"
                 ]
             })
-            st.dataframe(capacity_df, hide_index=True)
+            st.dataframe(capacity_df, hide_index=True, use_container_width=True)
 
 
 def render_download_section(df: pd.DataFrame):
