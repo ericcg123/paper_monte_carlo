@@ -11,7 +11,9 @@ from datetime import datetime
 from typing import Dict, Any, Optional
 
 # Legg til parent directory (paper_sorting_monte_carlo) til Python-path
-sys.path.insert(0, str(Path(__file__).parent.parent))
+# Bruk resolve() for å få absolutt path som fungerer med Streamlit
+parent_dir = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(parent_dir))
 
 import streamlit as st
 import numpy as np

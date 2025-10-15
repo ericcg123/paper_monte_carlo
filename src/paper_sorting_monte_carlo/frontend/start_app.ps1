@@ -28,23 +28,34 @@ if (!(Test-Path ".streamlit/secrets.toml")) {
     Read-Host
 }
 
-# Installer avhengigheter
-Write-Host "📦 Installerer avhengigheter..." -ForegroundColor Cyan
-pip install -r requirements.txt --quiet
+# Sjekk om uv er installert
+$uvInstalled = Get-Command uv -ErrorAction SilentlyContinue
+if (-not $uvInstalled) {
+    Write-Host "⚠️  uv ikke funnet, installerer..." -ForegroundColor Yellow
+    pip install uv --quiet
+}
+
+# Synkroniser avhengigheter med uv (bruker parent prosjektets pyproject.toml og uv.lock)
+Write-Host "📦 Synkroniserer avhengigheter med uv..." -ForegroundColor Cyan
+cd ..
+uv sync --quiet
+cd frontend
 
 if ($LASTEXITCODE -ne 0) {
-    Write-Host "❌ Feil ved installasjon av avhengigheter" -ForegroundColor Red
-    exit 1
+    Write-Host "❌ Feil ved synkronisering av avhengigheter" -ForegroundColor Red
+    Write-Host "Prøver med pip som fallback..." -ForegroundColor Yellow
+    pip install -r requirements.txt --quiet
 }
 
 Write-Host "✅ Avhengigheter installert" -ForegroundColor Green
 Write-Host ""
 
-# Start Streamlit
+# Start Streamlit med uv
 Write-Host "🚀 Starter Streamlit app..." -ForegroundColor Green
 Write-Host "Appen vil åpne i nettleseren din" -ForegroundColor Green
 Write-Host "Trykk Ctrl+C for å stoppe serveren" -ForegroundColor Gray
 Write-Host ""
 
-streamlit run app.py
+cd ..
+uv run streamlit run frontend/app.py
 

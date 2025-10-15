@@ -19,33 +19,50 @@ Dette er et Streamlit-basert frontend som gir en brukervennlig web-app for å:
 
 ### Installasjon
 
-#### Metode 1: PowerShell-script (anbefalt for Windows)
+#### Metode 1: PowerShell-script med uv (anbefalt)
 
 ```powershell
-cd frontend
+cd src/paper_sorting_monte_carlo/frontend
 .\start_app.ps1
 ```
 
 Scriptet vil automatisk:
 1. Sjekke at du er i riktig mappe
 2. Opprette `secrets.toml` hvis den ikke finnes
-3. Installere nødvendige avhengigheter
-4. Starte Streamlit-appen
+3. Synkronisere avhengigheter med `uv` (bruker prosjektets `pyproject.toml`)
+4. Starte Streamlit-appen med `uv run`
 
-#### Metode 2: Manuell installasjon
+#### Metode 2: Manuell med uv
 
 ```bash
+cd src/paper_sorting_monte_carlo
+
+# Synkroniser avhengigheter (hvis ikke allerede gjort)
+uv sync
+
+# Opprett secrets.toml
 cd frontend
+cp .streamlit/secrets.toml.example .streamlit/secrets.toml
+
+# Rediger secrets.toml med dine verdier (valgfritt - standardverdier fungerer)
+# Standard brukernavn: stakeholder
+# Standard passord: paper2025
+
+# Start appen med uv
+cd ..
+uv run streamlit run frontend/app.py
+```
+
+#### Metode 3: Manuell med pip (fallback)
+
+```bash
+cd src/paper_sorting_monte_carlo/frontend
 
 # Installer avhengigheter
 pip install -r requirements.txt
 
 # Opprett secrets.toml
 cp .streamlit/secrets.toml.example .streamlit/secrets.toml
-
-# Rediger secrets.toml med dine verdier (valgfritt - standardverdier fungerer)
-# Standard brukernavn: stakeholder
-# Standard passord: paper2025
 
 # Start appen
 streamlit run app.py
@@ -138,6 +155,8 @@ src/paper_sorting_monte_carlo/
 
 ### Avhengigheter
 
+Frontend bruker samme avhengigheter som hovedprosjektet (definert i `../pyproject.toml`):
+
 - `streamlit>=1.28.0` - Web-app framework
 - `numpy>=1.24.0` - Numeriske beregninger
 - `pandas>=2.0.0` - Data-analyse
@@ -146,6 +165,9 @@ src/paper_sorting_monte_carlo/
 - `pyyaml>=6.0` - YAML-parsing
 - `pydantic>=2.0.0` - Data-validering
 - `tqdm>=4.67.1` - Fremdriftsvisning
+
+**Lokalt:** Bruk `uv sync` fra `src/paper_sorting_monte_carlo/` for å installere alt.  
+**Streamlit Cloud:** Bruker `requirements.txt` for deployment (standard pip-format).
 
 ### State Management
 
