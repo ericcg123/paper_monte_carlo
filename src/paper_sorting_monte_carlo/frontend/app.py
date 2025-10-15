@@ -2035,110 +2035,87 @@ def render_storage_analysis(df: pd.DataFrame):
         
         st.caption("💡 **Netto effekt på lønnsomhet:** Sammenlign NPV med/uten lager i 'Finansielle Metrikker'-fanen.")
         
-        # PLOT: Akkumulerte kostnader, inntekter og lagerbeholdning over tid
+        # PLOT: Akkumulerte kostnader og lagerbeholdning over tid
         st.write("**Lagerøkonomi Over Tid:**")
         
-        # Per iterasjon: akkumuler storage_cost_incurred og realiserte prisdifferanser
+        # Per iterasjon: akkumuler storage_cost_incurred
         cumulative_costs_per_iter = {}
-        cumulative_revenue_per_iter = {}
         
         for iter_idx in range(n_iters):
-            costs = []
-            revenues = []
-            for p in range(n_periods):
-                stats = df['storage_decisions'].iloc[iter_idx][p]
-                costs.append(stats['storage_cost_incurred'])
-                
-                # Realisert prisgevinst ved salg (kun SELL og FORCE_SELL)
-                if stats['storage_decision'] in ['sell', 'force_sell_final']:
-                    # Positiv differential = vi solgte dyrere enn vi ville gjort uten lager
-                    revenue = stats['price_differential'] * stats['deink_sold_tonnes']
-                else:
-                    revenue = 0.0
-                revenues.append(revenue)
-            
+            costs = [df['storage_decisions'].iloc[iter_idx][p]['storage_cost_incurred'] for p in range(n_periods)]
             cumulative_costs_per_iter[iter_idx] = np.cumsum(costs)
-            cumulative_revenue_per_iter[iter_idx] = np.cumsum(revenues)
         
         # Gjennomsnitt og percentiler
         months_range = list(range(n_periods))
         
-        # Kostnader (negative)
-        cost_mean = [-np.mean([cumulative_costs_per_iter[i][p] for i in range(n_iters)]) for p in months_range]
-        cost_p10 = [-np.percentile([cumulative_costs_per_iter[i][p] for i in range(n_iters)], 10) for p in months_range]
-        cost_p90 = [-np.percentile([cumulative_costs_per_iter[i][p] for i in range(n_iters)], 90) for p in months_range]
-        
-        # Inntekter (positive)
-        revenue_mean = [np.mean([cumulative_revenue_per_iter[i][p] for i in range(n_iters)]) for p in months_range]
-        revenue_p10 = [np.percentile([cumulative_revenue_per_iter[i][p] for i in range(n_iters)], 10) for p in months_range]
-        revenue_p90 = [np.percentile([cumulative_revenue_per_iter[i][p] for i in range(n_iters)], 90) for p in months_range]
-        
-        # Netto
-        net_mean = [revenue_mean[i] + cost_mean[i] for i in range(n_periods)]
+        # Kostnader
+        cost_mean = [np.mean([cumulative_costs_per_iter[i][p] for i in range(n_iters)]) for p in months_range]
+        cost_p10 = [np.percentile([cumulative_costs_per_iter[i][p] for i in range(n_iters)], 10) for p in months_range]
+        cost_p90 = [np.percentile([cumulative_costs_per_iter[i][p] for i in range(n_iters)], 90) for p in months_range]
         
         # Lagerbeholdning
         stock_mean = [np.mean([inventory_by_iter[i][p] for i in range(n_iters)]) for p in months_range]
         
-        # Lag 3-panel figure
+        # Lag 2-panel figure
         fig = make_subplots(
-            rows=1, cols=3,
-            subplot_titles=("Akkumulert Netto Lagereffekt", "Kostnader vs. Inntekter", "Gjennomsnittlig Lagerbeholdning"),
-            specs=[[{"type": "xy"}, {"type": "xy"}, {"type": "xy"}]]
+            rows=1, cols=2,
+            subplot_titles=("Akkumulerte Lagerkostnader", "Gjennomsnittlig Lagerbeholdning"),
+            specs=[[{"type": "xy"}, {"type": "xy"}]]
         )
         
-        # Plot 1: Netto effekt
+        # Plot 1: Akkumulerte kostnader med konfidensbånd
         fig.add_trace(go.Scatter(
-            x=months_range, y=net_mean, mode='lines',
-            line=dict(color=COLORS['primary'], width=2),
-            fill='tozeroy',
-            fillcolor='rgba(225, 0, 37, 0.1)' if net_mean[-1] < 0 else 'rgba(40, 167, 69, 0.1)',
-            name='Netto', 
-            hovertemplate='<b>Måned %{x}</b><br>Netto: %{y:,.0f} NOK<extra></extra>'
+            x=months_range, y=cost_p90, mode='lines',
+            line=dict(width=0), showlegend=False, hoverinfo='skip'
         ), row=1, col=1)
         
-        fig.add_hline(y=0, line_dash="dash", line_color='gray', row=1, col=1)
+        fig.add_trace(go.Scatter(
+            x=months_range, y=cost_p10, mode='lines',
+            fill='tonexty', fillcolor='rgba(220, 53, 69, 0.2)',
+            line=dict(width=0), showlegend=False
+        ), row=1, col=1)
         
-        # Plot 2: Kostnader vs Inntekter (stacked area)
         fig.add_trace(go.Scatter(
             x=months_range, y=cost_mean, mode='lines',
             line=dict(color=COLORS['danger'], width=2),
-            fill='tozeroy', fillcolor='rgba(220, 53, 69, 0.3)',
-            name='Kostnader', 
-            hovertemplate='<b>Måned %{x}</b><br>Kostnad: %{y:,.0f} NOK<extra></extra>'
-        ), row=1, col=2)
+            name='Gjennomsnitt', 
+            hovertemplate='<b>Måned %{x}</b><br>Akkumulert kostnad: %{y:,.0f} NOK<extra></extra>'
+        ), row=1, col=1)
         
-        fig.add_trace(go.Scatter(
-            x=months_range, y=revenue_mean, mode='lines',
-            line=dict(color=COLORS['success'], width=2),
-            fill='tozeroy', fillcolor='rgba(40, 167, 69, 0.3)',
-            name='Inntekter', 
-            hovertemplate='<b>Måned %{x}</b><br>Inntekt: %{y:,.0f} NOK<extra></extra>'
-        ), row=1, col=2)
-        
-        fig.add_hline(y=0, line_dash="dash", line_color='gray', row=1, col=2)
-        
-        # Plot 3: Lagerbeholdning
+        # Plot 2: Lagerbeholdning
         fig.add_trace(go.Scatter(
             x=months_range, y=stock_mean, mode='lines',
             line=dict(color=COLORS['accent'], width=2),
             fill='tozeroy', fillcolor='rgba(233, 153, 62, 0.2)',
             name='Lagerbeholdning', 
             hovertemplate='<b>Måned %{x}</b><br>Lagerbeholdning: %{y:.1f} tonn<extra></extra>'
-        ), row=1, col=3)
+        ), row=1, col=2)
         
         fig.add_hline(y=capacity, line_dash="dash", line_color='red',
                      annotation_text=f"Kapasitet: {capacity:.0f} tonn",
-                     row=1, col=3)
+                     row=1, col=2)
         
         fig.update_xaxes(title_text="Måned", row=1, col=1)
         fig.update_xaxes(title_text="Måned", row=1, col=2)
-        fig.update_xaxes(title_text="Måned", row=1, col=3)
-        fig.update_yaxes(title_text="Akkumulert Netto (NOK)", row=1, col=1)
-        fig.update_yaxes(title_text="Akkumulert Beløp (NOK)", row=1, col=2)
-        fig.update_yaxes(title_text="Lagerbeholdning (tonn)", row=1, col=3)
+        fig.update_yaxes(title_text="Akkumulert Kostnad (NOK)", row=1, col=1)
+        fig.update_yaxes(title_text="Lagerbeholdning (tonn)", row=1, col=2)
         
         fig.update_layout(height=400, showlegend=False)
         st.plotly_chart(fig, use_container_width=True)
+        
+        st.warning("""
+        ⚠️ **Viktig om lagerøkonomi:**
+        
+        Plottet over viser **kun lagringskostnader** (direkte kostnader for å holde lager).
+        
+        **Den faktiske lønnsomheten av lagring** inkluderer også:
+        - ✅ Prisgevinst fra å selge på gunstige tidspunkter
+        - ❌ Revenue-timing effekt (utsatt inntekt = lavere nåverdi)
+        - ❌ OpEx som fortsetter mens vi lagrer
+        - ❌ Diskonteringseffekt på fremtidig cashflow
+        
+        **For å vurdere total lagereffekt:** Sammenlign NPV med vs. uten lager i 'Finansielle Metrikker'-fanen.
+        """)
         
         st.divider()
         
