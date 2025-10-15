@@ -1289,14 +1289,16 @@ def render_economic_statement(df: pd.DataFrame):
         # 1. Revenue breakdown (pie chart)
         revenue_labels = ['Deink', 'OCC', 'Drikkekartong']
         revenue_values = [deink_revenue, occ_revenue, carton_revenue]
+        revenue_colors = [COLORS['primary'], COLORS['secondary'], COLORS['accent']]
         if mix_revenue > 0:
             revenue_labels.append('Mix')
             revenue_values.append(mix_revenue)
+            revenue_colors.append(COLORS['success'])
         
         fig.add_trace(go.Pie(
             labels=revenue_labels,
             values=revenue_values,
-            marker=dict(colors=[COLORS['primary'], COLORS['secondary'], COLORS['accent'], COLORS['success']]),
+            marker=dict(colors=revenue_colors),
             hovertemplate="<b>%{label}</b><br>%{value:,.0f} NOK<br>%{percent}<extra></extra>"
         ), row=1, col=1)
         
@@ -1305,11 +1307,12 @@ def render_economic_statement(df: pd.DataFrame):
                       'Balletråd', 'Forsikring', 'Admin']
         cost_values = [material_cost_mean, labor_cost, energy_cost, service_cost,
                       fuel_cost, wire_cost, insurance_cost, admin_cost]
+        cost_colors = px.colors.qualitative.Set3[:len(cost_labels)]
         
         fig.add_trace(go.Pie(
             labels=cost_labels,
             values=cost_values,
-            marker=dict(colors=px.colors.qualitative.Set3),
+            marker=dict(colors=cost_colors),
             hovertemplate="<b>%{label}</b><br>%{value:,.0f} NOK<br>%{percent}<extra></extra>"
         ), row=1, col=2)
         
