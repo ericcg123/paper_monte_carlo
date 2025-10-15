@@ -56,6 +56,8 @@ COLORS = {
     "secondary": "#384044",
     "background": "#FFFFFF",
     "accent": "#E9993E",
+    "success": "#28A745",  # Grønn for positiv korrelasjon
+    "danger": "#DC3545",   # Rød for negativ korrelasjon
 }
 
 
