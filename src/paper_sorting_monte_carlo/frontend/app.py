@@ -1268,15 +1268,23 @@ def render_operational_metrics(df: pd.DataFrame):
     if has_yields and has_prices and has_volumes:
         st.write("**Inntektsfordeling per Produktfraksjon**")
         
+        # Hent EUR/NOK kurs (hvis tilgjengelig)
+        exchange_rate = df.get('eur_nok_exchange_rate', pd.Series([11.5] * len(df))).mean()
+        
         # Beregn volumet per fraksjon
         deink_vol = df['upstream_volume'] * df['deink_yield']
         occ_vol = df['upstream_volume'] * df['occ_yield']
         bc_vol = df['upstream_volume'] * df['beverage_carton_yield']
         
-        # Beregn inntekt per fraksjon (årlig)
-        deink_revenue = deink_vol * df['deink_price']
-        occ_revenue = occ_vol * df['occ_price']
-        bc_revenue = bc_vol * df['beverage_carton_price']
+        # Konverter EUR-priser til NOK (deink og OCC er i EUR i dataframen)
+        deink_price_nok = df['deink_price'] * exchange_rate
+        occ_price_nok = df['occ_price'] * exchange_rate
+        mix_price_nok = df.get('mix_price', pd.Series([0] * len(df))) * exchange_rate
+        
+        # Beregn inntekt per fraksjon (årlig) med NOK-priser
+        deink_revenue = deink_vol * deink_price_nok
+        occ_revenue = occ_vol * occ_price_nok
+        bc_revenue = bc_vol * df['beverage_carton_price']  # Allerede i NOK
         
         # Gjennomsnittlige verdier
         avg_deink_rev = deink_revenue.mean()
@@ -1289,7 +1297,7 @@ def render_operational_metrics(df: pd.DataFrame):
             # Beregn mix yield som residual
             mix_yield = 1 - (df['deink_yield'] + df['occ_yield'] + df['beverage_carton_yield'])
             mix_vol = df['upstream_volume'] * mix_yield
-            mix_revenue = mix_vol * df['mix_price']
+            mix_revenue = mix_vol * mix_price_nok
             avg_mix_rev = mix_revenue.mean()
             total_rev += avg_mix_rev
         else:
@@ -1308,13 +1316,13 @@ def render_operational_metrics(df: pd.DataFrame):
         fractions = ['Deink', 'OCC', 'Drikkekarton']
         revenues = [avg_deink_rev, avg_occ_rev, avg_bc_rev]
         volumes_avg = [deink_vol.mean(), occ_vol.mean(), bc_vol.mean()]
-        prices_avg = [df['deink_price'].mean(), df['occ_price'].mean(), df['beverage_carton_price'].mean()]
+        prices_avg = [deink_price_nok.mean(), occ_price_nok.mean(), df['beverage_carton_price'].mean()]
         
         if avg_mix_rev > 0:
             fractions.append('Mix')
             revenues.append(avg_mix_rev)
             volumes_avg.append(mix_vol.mean())
-            prices_avg.append(df['mix_price'].mean())
+            prices_avg.append(mix_price_nok.mean())
         
         # 1. Revenue pie
         fig.add_trace(go.Pie(
