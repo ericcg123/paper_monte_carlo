@@ -1954,9 +1954,9 @@ def render_storage_analysis(df: pd.DataFrame):
     - **Selge**: Hvis nåværende pris er høy nok, eller lager er fullt
     - **Tvangsselg**: Ved slutten av simuleringsperioden (må tømme lager)
     
-    **Lønnsomhet:** Lagring er lønnsomt når prisforskjellen overstiger både lagringskostnader OG 
-    tidsverdien av penger (diskontering). Dette forklarer hvorfor nominell profitt kan være positiv 
-    mens NPV-effekten er negativ.
+    **VIKTIG:** Denne analysen viser isolert prisarbitrasje fra lagring. Den faktiske NPV-effekten 
+    av lagring inkluderer også terminal value-påvirkning, forced sell-tap, og komplekse timing-effekter.
+    Se advarselen nederst for full forklaring.
     """)
     
     # Sjekk om lagerdata finnes
@@ -2008,7 +2008,7 @@ def render_storage_analysis(df: pd.DataFrame):
         fig = make_subplots(
             rows=2, cols=2,
             subplot_titles=("Inventory Build-up Over Tid", "Lagerbeslutninger per Måned",
-                            "Kapasitetsutnyttelse Over Tid", "Lønnsomhet"),
+                            "Kapasitetsutnyttelse Over Tid", "Prisarbitrasje (Isolert)"),
             specs=[[{"type": "xy"}, {"type": "xy"}],
                    [{"type": "xy"}, {"type": "xy"}]]
         )
@@ -2145,13 +2145,13 @@ def render_storage_analysis(df: pd.DataFrame):
             storage_profits_nominal.append(net_profit_nominal)
             storage_profits_discounted.append(net_profit_discounted)
         
-        # Vis BÅDE nominell og diskontert profitt i samme histogram
+        # Vis BÅDE nominell og diskontert prisarbitrasje i samme histogram
         fig.add_trace(go.Histogram(
             x=storage_profits_nominal,
             nbinsx=30,
             marker_color=COLORS['primary'],
             opacity=0.5,
-            name='Nominell profitt',
+            name='Nominell prisarbitrasje',
             hovertemplate="Nominell: %{x:,.0f} NOK<br>Frekvens: %{y}<extra></extra>"
         ), row=2, col=2)
         
@@ -2160,7 +2160,7 @@ def render_storage_analysis(df: pd.DataFrame):
             nbinsx=30,
             marker_color=COLORS['accent'],
             opacity=0.5,
-            name='Diskontert profitt (NPV-effekt)',
+            name='Diskontert prisarbitrasje',
             hovertemplate="Diskontert: %{x:,.0f} NOK<br>Frekvens: %{y}<extra></extra>"
         ), row=2, col=2)
         
@@ -2192,20 +2192,27 @@ def render_storage_analysis(df: pd.DataFrame):
         st.plotly_chart(fig, use_container_width=True)
         
         # Forklaringsboks for lønnsomhet
-        st.info("""
-        **💡 Hvorfor er diskontert profitt lavere enn nominell?**
+        st.warning("""
+        **⚠️ VIKTIG: Om lagerlønnsom hetsberegningen**
         
-        **Nominell profitt** = Totalt fortjeneste fra prisarbitrasje - lagringskostnader (ingen tidsjustering)
+        Tallene over viser **isolert prisarbitrasje-profitt** fra lagring, men dette er IKKE den 
+        fulle NPV-effekten! 
         
-        **Diskontert profitt (NPV-effekt)** = Samme beregning, men justert for tidsverdien av penger
+        **Hvorfor?** Lagring påvirker kontantstrømmene direkte i simuleringen, og disse blir allerede 
+        diskontert i NPV-beregningen. Den faktiske NPV-effekten inkluderer også:
         
-        **Nøkkelforskjell:** Når du lagrer i stedet for å selge nå, utsetter du kontantstrømmen. 
-        Selv om du selger til høyere pris senere, kan den nåverdien være lavere pga. diskontering.
+        1. **Terminal Value-påvirkning**: Lager ved slutten reduserer terminal value betydelig
+        2. **Forced sell-tap**: Alt lager må tvangsselges ved slutten, ofte til dårlige priser
+        3. **Kompleks timing**: Hele kontantstrøm-profilen endres, ikke bare enkelte transaksjoner
+        4. **Kapitalbinding**: Opportunity cost gjennom hele perioden
         
-        **Eksempel:** Hvis du lagrer i 6 måneder og diskonterer med 8% årlig rente, 
-        mister du ca. 4% av verdien sammenlignet med å selge nå.
+        **For å se den FAKTISKE effekten av lagring:**
+        - Kjør simulering UTEN lager (sett capacity = 0)
+        - Sammenlign NPV mellom scenariene
+        - Forskjellen = Real NPV-effekt av lagring
         
-        **Tommelfingerregel:** Diskontert profitt reflekterer den faktiske NPV-effekten av lagring!
+        **Tommelfingerregel:** Hvis NPV er lavere MED lager, er lagring ikke lønnsomt uansett 
+        hva tallene over viser!
         """)
         
         # Statistikk
@@ -2234,17 +2241,17 @@ def render_storage_analysis(df: pd.DataFrame):
         with col4:
             profitable_iters_nom = sum([1 for p in storage_profits_nominal if p > 0])
             profit_rate_nom = (profitable_iters_nom / len(storage_profits_nominal) * 100)
-            st.metric("Nominell Profitt (gj.snitt)", f"{mean_profit_nominal:,.0f} NOK", 
-                     delta=f"{profit_rate_nom:.1f}% lønnsomme")
-            st.metric("Lønnsomme (nominelt)", f"{profitable_iters_nom} / {len(storage_profits_nominal)}")
+            st.metric("Nominell Prisarbitrasje", f"{mean_profit_nominal:,.0f} NOK", 
+                     delta=f"{profit_rate_nom:.1f}% positive")
+            st.metric("Positive iterasjoner", f"{profitable_iters_nom} / {len(storage_profits_nominal)}")
         
         with col5:
             profitable_iters_disc = sum([1 for p in storage_profits_discounted if p > 0])
             profit_rate_disc = (profitable_iters_disc / len(storage_profits_discounted) * 100)
             npv_impact = mean_profit_discounted
             delta_color = "normal" if npv_impact >= 0 else "inverse"
-            st.metric("Diskontert Profitt (NPV-effekt)", f"{mean_profit_discounted:,.0f} NOK",
-                     delta=f"{profit_rate_disc:.1f}% lønnsomme",
+            st.metric("Diskontert Prisarbitrasje", f"{mean_profit_discounted:,.0f} NOK",
+                     delta=f"{profit_rate_disc:.1f}% positive",
                      delta_color=delta_color)
             
             # Vis forskjellen
