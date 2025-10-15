@@ -1950,19 +1950,36 @@ def render_storage_analysis(df: pd.DataFrame):
     st.write("""
     **Lageroptimalisering for Deink-fraksjon** (1-måneders horisont)
     
-    Lagring baseres på sammenligning mellom nåværende pris og forventet pris neste måned.
-    Dette gir kortsiktig prisarbitrasje med typisk 1-2 måneders holding.
+    **❓ NÅVÆRENDE LOGIKK vs ALTERNATIV - Diskusjonspunkt:**
     
-    **Lagringlogikk (1-måned strategi):**
-    - **Sammenligner:** Nåværende sampled pris vs. neste måneds historiske gjennomsnitt
-    - **LAGRE:** Hvis current_price < next_month_avg (pris forventes å stige)
-    - **SELGE:** Hvis current_price >= next_month_avg (ta profitt nå)
-    - **TVANGSSELG:** Ved slutten av simuleringsperioden (må tømme lager)
+    Appen bruker for øyeblikket:
+    ```
+    Dagens pris = yearly_cycle_2024 × seasonal_jan_sampled × EUR/NOK (KJENT)
+    Forventet neste = yearly_cycle_2024 × seasonal_feb_MODE × EUR/NOK (PROJEKSJON)
     
-    **Eksempel:**
-    - Januar: 1900 < 2100 (Feb avg) → LAGRE
-    - Februar: 2000 < 2200 (Mars avg) → LAGRE (delvis)
-    - Mars: 2300 >= 2000 (April avg) → SELGE (tøm lager)
+    Lagre hvis: dagens < forventet neste
+    ```
+    
+    **Problem:** Når årlig volatilitet (37%) > sesongvariasjon (30%), blir yearly_cycle den dominerende 
+    faktoren. Samme cycle brukes for begge, så sesongsignalet blir svakt.
+    
+    **Alternativ tilnærming:**
+    ```
+    Dagens pris = <observert i simuleringen> (KJENT)
+    Historisk gj.snitt neste = exp(yearly_mu) × seasonal_mode × EUR/NOK_loc (HISTORISK DATA)
+    
+    Lagre hvis: dagens < historisk gj.snitt neste
+    ```
+    
+    Dette sammenligner dagens faktiske pris mot **langsiktig historisk gjennomsnitt** for neste måned,
+    ikke projisert med årets cycle.
+    
+    **Eksempel (Alternativ 2):**
+    - Januar: 1400 NOK < 1533 NOK (Feb historisk avg) → LAGRE
+    - Februar: 1520 NOK < 1472 NOK (Mars historisk avg) → SELGE
+    - Mars: 1450 NOK >= 1647 NOK (April historisk avg) → LAGRE
+    
+    Se sesonmønster lenger ned for å se de historiske gjennomsnittprisene (i NOK)
     
     **VIKTIG:** Denne analysen viser isolert prisarbitrasje. Se diagnostikkseksjonen nedenfor 
     for detaljer om faktiske beslutninger og prisforskjeller.
@@ -2222,67 +2239,104 @@ def render_storage_analysis(df: pd.DataFrame):
                     # Extract modes
                     seasonal_modes = [season_var.schedule[m]['mode'] for m in range(12)]
                     
+                    # Convert to NOK prices using typical yearly cycle and EUR/NOK
+                    # Get yearly cycle expected value (exp(mu) for lognormal)
+                    cycle_var = deink_var.components['cycle']
+                    if cycle_var.distribution == 'lognormal' and 'mu' in cycle_var.params:
+                        typical_yearly_eur = np.exp(cycle_var.params['mu'])  # EUR/tonne
+                    else:
+                        typical_yearly_eur = 100  # Fallback
+                    
+                    # Get typical EUR/NOK rate (loc for student's t)
+                    typical_eur_nok = 11.5  # Default
+                    if 'eur_nok_exchange_rate' in scenario.variables:
+                        eur_nok_var = scenario.variables['eur_nok_exchange_rate']
+                        if 'loc' in eur_nok_var.params:
+                            typical_eur_nok = eur_nok_var.params['loc']
+                    
+                    # Calculate typical NOK prices per month
+                    seasonal_nok = [typical_yearly_eur * mode * typical_eur_nok for mode in seasonal_modes]
+                    mean_nok = np.mean(seasonal_nok)
+                    
                     fig_seasonal = go.Figure()
                     fig_seasonal.add_trace(go.Bar(
                         x=months_abbr,
-                        y=seasonal_modes,
-                        marker_color=[COLORS['danger'] if m < 1.0 else COLORS['success'] for m in seasonal_modes],
-                        text=[f"{m:.3f}" for m in seasonal_modes],
+                        y=seasonal_nok,
+                        marker_color=[COLORS['danger'] if p < mean_nok else COLORS['success'] for p in seasonal_nok],
+                        text=[f"{p:,.0f}" for p in seasonal_nok],
                         textposition='outside',
-                        hovertemplate="<b>%{x}</b><br>Seasonal Index: %{y:.3f}<extra></extra>"
+                        hovertemplate="<b>%{x}</b><br>Typisk pris: %{y:,.0f} NOK/tonn<extra></extra>"
                     ))
                     
-                    fig_seasonal.add_hline(y=1.0, line_dash="dash", line_color='gray',
-                                          annotation_text="Gjennomsnitt (1.0)")
+                    fig_seasonal.add_hline(y=mean_nok, line_dash="dash", line_color='gray',
+                                          annotation_text=f"Årsmiddel: {mean_nok:,.0f} NOK")
                     
                     fig_seasonal.update_layout(
-                        title="Seasonal Mode Values (fra YAML)",
+                        title="Typisk Sesonmønster i NOK (historisk gjennomsnitt)",
                         xaxis_title="Måned",
-                        yaxis_title="Seasonal Index (relativ til årsmiddel)",
+                        yaxis_title="Forventet Pris (NOK/tonn)",
                         height=400,
                         showlegend=False
                     )
                     
                     st.plotly_chart(fig_seasonal, use_container_width=True)
                     
+                    # Calculate statistics for use in warning message
+                    seasonal_range_pct = (max(seasonal_modes) - min(seasonal_modes)) / min(seasonal_modes) * 100
+                    yearly_cv = 0.0
+                    if deink_var.components and 'cycle' in deink_var.components:
+                        cycle_var = deink_var.components['cycle']
+                        if cycle_var.distribution == 'lognormal' and 'sigma' in cycle_var.params:
+                            yearly_cv = cycle_var.params['sigma'] * 100
+                    
                     # Show statistics
+                    min_price = min(seasonal_nok)
+                    max_price = max(seasonal_nok)
+                    min_month = months_abbr[seasonal_nok.index(min_price)]
+                    max_month = months_abbr[seasonal_nok.index(max_price)]
+                    
                     col1, col2, col3, col4 = st.columns(4)
                     with col1:
-                        st.metric("Min (laveste)", f"{min(seasonal_modes):.3f}", 
-                                 delta=months_abbr[seasonal_modes.index(min(seasonal_modes))])
+                        st.metric("Min (laveste)", f"{min_price:,.0f} NOK", 
+                                 delta=min_month)
                     with col2:
-                        st.metric("Max (høyeste)", f"{max(seasonal_modes):.3f}",
-                                 delta=months_abbr[seasonal_modes.index(max(seasonal_modes))])
+                        st.metric("Max (høyeste)", f"{max_price:,.0f} NOK",
+                                 delta=max_month)
                     with col3:
-                        seasonal_range_pct = (max(seasonal_modes) - min(seasonal_modes)) / min(seasonal_modes) * 100
                         st.metric("Sesongvariasjon (range)", f"{seasonal_range_pct:.1f}%")
                     
                     with col4:
-                        # Get yearly cycle volatility from scenario
-                        if deink_var.components and 'cycle' in deink_var.components:
-                            cycle_var = deink_var.components['cycle']
-                            if cycle_var.distribution == 'lognormal' and 'sigma' in cycle_var.params:
-                                yearly_cv = cycle_var.params['sigma'] * 100  # Approximate CV for lognormal
-                                st.metric("Årlig volatilitet (sigma)", f"{yearly_cv:.1f}%")
+                        if yearly_cv > 0:
+                            st.metric("Årlig volatilitet (sigma)", f"{yearly_cv:.1f}%")
                     
-                    st.warning("""
-                    **⚠️ Viktig innsikt: Hvorfor lagring er vanskelig**
+                    st.warning(f"""
+                    **⚠️ Viktig: Nåværende Lagringlogikk**
                     
-                    **Sesongvariasjon (~30%)** er MINDRE enn **årlig volatilitet (~37%)**.
+                    **Hva appen gjør nå:**
+                    ```
+                    Dagens pris (kjent): year_cycle_2024 × seasonal_jan_sampled × EUR/NOK
+                    Forventet neste måned: year_cycle_2024 × seasonal_feb_MODE × EUR/NOK
                     
-                    Dette betyr:
-                    - Den stokastiske yearly_cycle overskygger sesongsignalet
-                    - Beslutninger basert på "neste måneds historiske gjennomsnitt" kan være suboptimale
-                    - Du sammenligner dagens sampled pris (cycle_2024 × seasonal_jan) med 
-                      forventet neste måned (cycle_2024 × seasonal_feb_mode), men cycle_2024 
-                      kan være høy/lav uavhengig av sesong
-                    - Lagringskostnader + OpEx + diskontering gjør det enda vanskeligere
+                    Hvis dagens pris < forventet → LAGRE
+                    ```
                     
-                    **Konklusjon:** For at lagring skal være lønnsomt med denne prisstrukturen, 
-                    trenger du enten:
-                    1. Større sesongvariasjon (>50%) eller lavere årlig volatilitet (<20%)
-                    2. Perfekt prisprediksjon (ikke realistisk)
-                    3. Svært lave lagringskostnader (<10 NOK/tonn/måned)
+                    **Problem med denne tilnærmingen:**
+                    - Bruker SAMME year_cycle_2024 for begge sammenligningene
+                    - Sesongsignalet ({seasonal_range_pct:.1f}%) druknes av årlig volatilitet ({yearly_cv:.1f}%)
+                    - Sammenligner "today's sampled" med "next month's MODE", ikke en full forecast
+                    
+                    **Alternativ tilnærming (ikke implementert ennå):**
+                    ```
+                    Dagens pris (kjent): <observert pris i simuleringen>
+                    Historisk gj.snitt neste måned: exp(yearly_mu) × seasonal_mode × EUR/NOK_loc
+                                                    ≈ {mean_nok:,.0f} NOK for gjennomsnittsmåned
+                    ```
+                    
+                    Dette ville sammenligne dagens faktiske pris mot **langsiktig historisk gjennomsnitt** 
+                    for neste måned, ikke projisert med årets cycle.
+                    
+                    **Spørsmål til beslutningstaker:** Skal vi endre logikken til å sammenligne med 
+                    historisk gjennomsnitt (langsiktig), eller holde nåværende (samme år-projeksjon)?
                     """)
         else:
             st.info("Ingen sesonmønster tilgjengelig (krever composite deink_price variabel)")
