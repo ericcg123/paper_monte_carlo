@@ -2039,20 +2039,26 @@ def render_storage_analysis(df: pd.DataFrame):
         with col3:
             st.write(f"Lagringskostnad: {avg_storage_cost_per_period:,.0f} NOK")
         
-        # Show price differential analysis
+        # Show price differential analysis per decision type
         if 'price_differential' in storage_df.columns and 'current_deink_price' in storage_df.columns:
-            st.write(f"\n**Prisanalyse:**")
-            avg_current_price = storage_df['current_deink_price'].mean()
-            avg_future_price = storage_df['mean_future_deink_price'].mean()
-            avg_diff = storage_df['price_differential'].mean()
+            st.write(f"\n**Prisanalyse per beslutningstype:**")
             
-            col1, col2, col3 = st.columns(3)
-            with col1:
-                st.write(f"Gj.snitt nåværende pris: {avg_current_price:,.0f} NOK/tonn")
-            with col2:
-                st.write(f"Gj.snitt forventet neste måned: {avg_future_price:,.0f} NOK/tonn")
-            with col3:
-                st.write(f"Gj.snitt prisdifferanse: {avg_diff:,.0f} NOK/tonn")
+            decision_price_analysis = storage_df.groupby('storage_decision').agg({
+                'current_deink_price': 'mean',
+                'mean_future_deink_price': 'mean',
+                'price_differential': 'mean'
+            }).round(0)
+            
+            st.dataframe(
+                decision_price_analysis.rename(columns={
+                    'current_deink_price': 'Gj.snitt Nåværende Pris (NOK/tonn)',
+                    'mean_future_deink_price': 'Gj.snitt Forventet Neste Måned (NOK/tonn)',
+                    'price_differential': 'Gj.snitt Differanse (NOK/tonn)'
+                }),
+                use_container_width=True
+            )
+            
+            st.caption("⚠️ Viktig: Sjekk at LAGRE-beslutninger har positiv differanse, og SELGE har negativ/lav differanse")
         
         st.divider()
         
@@ -2060,7 +2066,7 @@ def render_storage_analysis(df: pd.DataFrame):
         fig = make_subplots(
             rows=2, cols=2,
             subplot_titles=("Inventory Build-up Over Tid", "Lagerbeslutninger per Måned",
-                            "Kapasitetsutnyttelse Over Tid", "Prisarbitrasje (Isolert)"),
+                            "Kapasitetsutnyttelse Over Tid", "Prisforskjeller per Måned"),
             specs=[[{"type": "xy"}, {"type": "xy"}],
                    [{"type": "xy"}, {"type": "xy"}]]
         )
@@ -2141,177 +2147,76 @@ def render_storage_analysis(df: pd.DataFrame):
         fig.update_xaxes(title_text="Periode (måneder)", row=2, col=1)
         fig.update_yaxes(title_text="Utnyttelse (%)", row=2, col=1)
         
-        # 4. Lønnsomhet - Beregn både nominell og diskontert profitt per iterasjon
-        storage_profits_nominal = []
-        storage_profits_discounted = []
+        # 4. Prisforskjeller per måned (current vs expected next month)
+        # Gruppér etter måned og beregn gjennomsnitt
+        monthly_prices = storage_df.groupby('month').agg({
+            'current_deink_price': 'mean',
+            'mean_future_deink_price': 'mean',
+            'price_differential': 'mean'
+        }).reset_index()
         
-        # Hent diskonteringsrente
-        discount_rate = df['discount_rate'].mean() if 'discount_rate' in df.columns else 0.08
-        monthly_discount_rate = (1 + discount_rate) ** (1/12) - 1
+        months_abbr = ['Jan', 'Feb', 'Mar', 'Apr', 'Mai', 'Jun', 
+                      'Jul', 'Aug', 'Sep', 'Okt', 'Nov', 'Des']
         
-        for iteration in range(len(df)):
-            total_profit_nominal = 0.0
-            total_profit_discounted = 0.0
-            total_storage_cost_nominal = 0.0
-            total_storage_cost_discounted = 0.0
-            stored_inventory = {}
-            
-            for period_idx, stats in enumerate(df['storage_decisions'].iloc[iteration]):
-                current_price = stats['current_deink_price']
-                stored_tonnes = stats['deink_stored_tonnes']
-                sold_tonnes = stats['deink_sold_tonnes']
-                storage_cost = stats['storage_cost_incurred']
-                
-                # Diskontér lagringskostnader
-                discount_factor = 1 / ((1 + monthly_discount_rate) ** period_idx)
-                total_storage_cost_nominal += storage_cost
-                total_storage_cost_discounted += storage_cost * discount_factor
-                
-                if stored_tonnes > 0:
-                    stored_inventory[period_idx] = {
-                        'tonnes': stored_tonnes,
-                        'production_price': current_price,
-                        'store_period': period_idx
-                    }
-                
-                if sold_tonnes > 0 and stats['storage_decision'] in ['sell', 'force_sell_final']:
-                    if len(stored_inventory) > 0:
-                        total_stored_tonnes = sum([inv['tonnes'] for inv in stored_inventory.values()])
-                        if total_stored_tonnes > 0:
-                            avg_production_price = sum([inv['tonnes'] * inv['production_price'] 
-                                                       for inv in stored_inventory.values()]) / total_stored_tonnes
-                            stored_sold = min(sold_tonnes, total_stored_tonnes)
-                            profit = (current_price - avg_production_price) * stored_sold
-                            
-                            # Nominell profitt
-                            total_profit_nominal += profit
-                            
-                            # Diskontert profitt (diskontér til salgsperioden)
-                            sell_discount_factor = 1 / ((1 + monthly_discount_rate) ** period_idx)
-                            total_profit_discounted += profit * sell_discount_factor
-                            
-                            stored_inventory.clear()
-            
-            net_profit_nominal = total_profit_nominal - total_storage_cost_nominal
-            net_profit_discounted = total_profit_discounted - total_storage_cost_discounted
-            storage_profits_nominal.append(net_profit_nominal)
-            storage_profits_discounted.append(net_profit_discounted)
-        
-        # Vis BÅDE nominell og diskontert prisarbitrasje i samme histogram
-        fig.add_trace(go.Histogram(
-            x=storage_profits_nominal,
-            nbinsx=30,
-            marker_color=COLORS['primary'],
-            opacity=0.5,
-            name='Nominell prisarbitrasje',
-            hovertemplate="Nominell: %{x:,.0f} NOK<br>Frekvens: %{y}<extra></extra>"
+        # Current price
+        fig.add_trace(go.Scatter(
+            x=list(range(1, 13)),
+            y=monthly_prices['current_deink_price'],
+            mode='lines+markers',
+            name='Nåværende pris',
+            line=dict(color=COLORS['primary'], width=3),
+            marker=dict(size=8),
+            hovertemplate="Måned: %{x}<br>Nåværende: %{y:,.0f} NOK/tonn<extra></extra>",
+            showlegend=False
         ), row=2, col=2)
         
-        fig.add_trace(go.Histogram(
-            x=storage_profits_discounted,
-            nbinsx=30,
-            marker_color=COLORS['accent'],
-            opacity=0.5,
-            name='Diskontert prisarbitrasje',
-            hovertemplate="Diskontert: %{x:,.0f} NOK<br>Frekvens: %{y}<extra></extra>"
+        # Expected next month price
+        fig.add_trace(go.Scatter(
+            x=list(range(1, 13)),
+            y=monthly_prices['mean_future_deink_price'],
+            mode='lines+markers',
+            name='Forventet neste måned',
+            line=dict(color=COLORS['accent'], width=3, dash='dash'),
+            marker=dict(size=8),
+            hovertemplate="Måned: %{x}<br>Forventet neste: %{y:,.0f} NOK/tonn<extra></extra>",
+            showlegend=False
         ), row=2, col=2)
         
-        mean_profit_nominal = np.mean(storage_profits_nominal)
-        mean_profit_discounted = np.mean(storage_profits_discounted)
-        
-        fig.add_vline(x=mean_profit_nominal, line_dash="dash", 
-                     line_color=COLORS['primary'],
-                     annotation_text=f"μ_nom={mean_profit_nominal:,.0f} NOK", 
-                     annotation_position="top",
-                     row=2, col=2)
-        fig.add_vline(x=mean_profit_discounted, line_dash="dash",
-                     line_color=COLORS['accent'],
-                     annotation_text=f"μ_disk={mean_profit_discounted:,.0f} NOK",
-                     annotation_position="bottom",
-                     row=2, col=2)
-        fig.add_vline(x=0, line_dash="solid", line_color='gray',
-                     annotation_text="Break-even", row=2, col=2)
-        
-        fig.update_xaxes(title_text="Netto Profitt fra Lager (NOK/iterasjon)", row=2, col=2)
-        fig.update_yaxes(title_text="Frekvens", row=2, col=2)
+        fig.update_xaxes(
+            ticktext=months_abbr,
+            tickvals=list(range(1, 13)),
+            title_text="Måned",
+            row=2, col=2
+        )
+        fig.update_yaxes(title_text="Pris (NOK/tonn)", row=2, col=2)
         
         fig.update_layout(
             height=800,
-            showlegend=True,
-            legend=dict(orientation="h", yanchor="bottom", y=-0.1, xanchor="center", x=0.5)
+            showlegend=False
         )
         
         st.plotly_chart(fig, use_container_width=True)
         
-        # Forklaringsboks for lønnsomhet
-        st.warning("""
-        **⚠️ VIKTIG: Om lagerlønnsom hetsberegningen**
+        # Sammendragstekst
+        st.info("""
+        **💡 Hvordan tolke resultatene:**
         
-        Tallene over viser **isolert prisarbitrasje-profitt** fra lagring, men dette er IKKE den 
-        fulle NPV-effekten! 
+        **Plot 4 (Prisforskjeller per Måned)** viser om beslutningslogikken fungerer:
+        - Hvis current price < expected next month → LAGRE-beslutninger burde dominere den måneden
+        - Hvis current price >= expected next month → SELGE-beslutninger burde dominere
         
-        **Hvorfor?** Lagring påvirker kontantstrømmene direkte i simuleringen, og disse blir allerede 
-        diskontert i NPV-beregningen. Den faktiske NPV-effekten inkluderer også:
+        **For å vurdere om lagring er lønnsomt:**
+        1. Gå til "Finansielle Metrikker"-fanen
+        2. Noter NPV **med lager** (f.eks. 500 tonn capacity)
+        3. Kjør på nytt **uten lager** (capacity = 0)
+        4. **Sammenlign NPV:** Hvis NPV er lavere med lager, er lagring ikke lønnsomt
         
-        1. **OpEx fortsetter mens vi lagrer**: Lønn, energi, osv. må betales hver måned
-        2. **Diskonteringseffekt**: Revenue utsettes → lavere nåverdi
-        3. **Terminal Value-påvirkning**: Lager ved slutten kan redusere terminal value
-        4. **Forced sell-tap**: Alt lager må tvangsselges ved slutten
-        
-        **For å se den FAKTISKE effekten av lagring:**
-        - Sammenlign NPV i "Finansielle Metrikker"-fanen
-        - Kjør én gang MED lager (f.eks. 500 tonn)
-        - Kjør én gang UTEN lager (capacity = 0)
-        - **Forskjellen = Real NPV-effekt av lagring**
-        
-        **Se diagnostikkseksjonen over** for detaljer om lagerbeslutninger, prisdifferanser,
-        og faktisk lagringsatferd i simuleringen.
+        **Mulige årsaker til lavere NPV med lager:**
+        - OpEx fortsetter mens revenue utsettes
+        - Lagringskostnader akkumuleres
+        - Diskonteringseffekt (fremtidig revenue verdt mindre)
+        - Suboptimal timing av lagerbeslutninger
         """)
-        
-        # Statistikk
-        st.write("**Lagerstatistikk:**")
-        col1, col2, col3, col4, col5 = st.columns(5)
-        
-        with col1:
-            max_inventory = max(inventory_mean)
-            utilization = (max_inventory / capacity * 100) if capacity > 0 else 0
-            st.metric("Topp Lager", f"{max_inventory:.1f} tonn")
-            st.metric("Topp Utnyttelse", f"{utilization:.1f}%")
-        
-        with col2:
-            total_decisions = len(storage_df)
-            store_pct = (storage_df['storage_decision'] == 'store').sum() / total_decisions * 100
-            sell_pct = (storage_df['storage_decision'] == 'sell').sum() / total_decisions * 100
-            st.metric("Lagre-beslutninger", f"{store_pct:.1f}%")
-            st.metric("Selge-beslutninger", f"{sell_pct:.1f}%")
-        
-        with col3:
-            mean_util = np.mean(utilization_mean) if capacity > 0 else 0
-            st.metric("Gj.snitt Utnyttelse", f"{mean_util:.1f}%")
-            periods_at_cap = sum([1 for u in utilization_max if u >= 99]) if capacity > 0 else 0
-            st.metric("Perioder ved kapasitet", f"{periods_at_cap} / {len(periods)}")
-        
-        with col4:
-            profitable_iters_nom = sum([1 for p in storage_profits_nominal if p > 0])
-            profit_rate_nom = (profitable_iters_nom / len(storage_profits_nominal) * 100)
-            st.metric("Nominell Prisarbitrasje", f"{mean_profit_nominal:,.0f} NOK", 
-                     delta=f"{profit_rate_nom:.1f}% positive")
-            st.metric("Positive iterasjoner", f"{profitable_iters_nom} / {len(storage_profits_nominal)}")
-        
-        with col5:
-            profitable_iters_disc = sum([1 for p in storage_profits_discounted if p > 0])
-            profit_rate_disc = (profitable_iters_disc / len(storage_profits_discounted) * 100)
-            npv_impact = mean_profit_discounted
-            delta_color = "normal" if npv_impact >= 0 else "inverse"
-            st.metric("Diskontert Prisarbitrasje", f"{mean_profit_discounted:,.0f} NOK",
-                     delta=f"{profit_rate_disc:.1f}% positive",
-                     delta_color=delta_color)
-            
-            # Vis forskjellen
-            time_value_loss = mean_profit_nominal - mean_profit_discounted
-            loss_pct = (time_value_loss / mean_profit_nominal * 100) if mean_profit_nominal != 0 else 0
-            st.metric("Tidsverdikostnad", f"{time_value_loss:,.0f} NOK",
-                     delta=f"-{loss_pct:.1f}% av nominell")
         
     except Exception as e:
         st.error(f"Feil ved generering av lageranalyse: {str(e)}")
