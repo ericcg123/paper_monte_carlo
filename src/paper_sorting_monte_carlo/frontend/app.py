@@ -2202,7 +2202,15 @@ def render_storage_analysis(df: pd.DataFrame):
         
         # Show underlying seasonal pattern (mode values from YAML)
         st.write("### 📊 Underliggende Sesonmønster (Historiske Data)")
-        st.write("Dette viser de faste seasonal modes fra YAML (før multiplisering med årlig syklus og valutakurs):")
+        st.write("""
+        **Prisstruktur:**
+        - `deink_price (NOK) = yearly_cycle × seasonal_index × EUR/NOK`
+        - `yearly_cycle` ~ **Lognormal** (varierer år-til-år, stokastisk)
+        - `seasonal_index` ~ **Beta PERT** (varierer innen år, månedsvis)
+        
+        Plottet under viser **seasonal mode-verdiene** (den deterministiske sesongen). 
+        Faktiske priser multipliseres også med en **stokastisk årlig syklus** som kan variere betydelig mer.
+        """)
         
         # Extract seasonal pattern directly from scenario if available
         scenario = st.session_state.get('loaded_scenario')
@@ -2238,7 +2246,7 @@ def render_storage_analysis(df: pd.DataFrame):
                     st.plotly_chart(fig_seasonal, use_container_width=True)
                     
                     # Show statistics
-                    col1, col2, col3 = st.columns(3)
+                    col1, col2, col3, col4 = st.columns(4)
                     with col1:
                         st.metric("Min (laveste)", f"{min(seasonal_modes):.3f}", 
                                  delta=months_abbr[seasonal_modes.index(min(seasonal_modes))])
@@ -2246,11 +2254,36 @@ def render_storage_analysis(df: pd.DataFrame):
                         st.metric("Max (høyeste)", f"{max(seasonal_modes):.3f}",
                                  delta=months_abbr[seasonal_modes.index(max(seasonal_modes))])
                     with col3:
-                        range_pct = (max(seasonal_modes) - min(seasonal_modes)) / min(seasonal_modes) * 100
-                        st.metric("Sesongvariasjons-range", f"{range_pct:.1f}%")
+                        seasonal_range_pct = (max(seasonal_modes) - min(seasonal_modes)) / min(seasonal_modes) * 100
+                        st.metric("Sesongvariasjon (range)", f"{seasonal_range_pct:.1f}%")
                     
-                    st.caption("💡 Seasonal index < 1.0 betyr lavere enn årsmiddel, > 1.0 betyr høyere. "
-                              "Lagerlogikken sammenligner nåværende pris med neste måneds mode.")
+                    with col4:
+                        # Get yearly cycle volatility from scenario
+                        if deink_var.components and 'cycle' in deink_var.components:
+                            cycle_var = deink_var.components['cycle']
+                            if cycle_var.distribution == 'lognormal' and 'sigma' in cycle_var.params:
+                                yearly_cv = cycle_var.params['sigma'] * 100  # Approximate CV for lognormal
+                                st.metric("Årlig volatilitet (sigma)", f"{yearly_cv:.1f}%")
+                    
+                    st.warning("""
+                    **⚠️ Viktig innsikt: Hvorfor lagring er vanskelig**
+                    
+                    **Sesongvariasjon (~30%)** er MINDRE enn **årlig volatilitet (~37%)**.
+                    
+                    Dette betyr:
+                    - Den stokastiske yearly_cycle overskygger sesongsignalet
+                    - Beslutninger basert på "neste måneds historiske gjennomsnitt" kan være suboptimale
+                    - Du sammenligner dagens sampled pris (cycle_2024 × seasonal_jan) med 
+                      forventet neste måned (cycle_2024 × seasonal_feb_mode), men cycle_2024 
+                      kan være høy/lav uavhengig av sesong
+                    - Lagringskostnader + OpEx + diskontering gjør det enda vanskeligere
+                    
+                    **Konklusjon:** For at lagring skal være lønnsomt med denne prisstrukturen, 
+                    trenger du enten:
+                    1. Større sesongvariasjon (>50%) eller lavere årlig volatilitet (<20%)
+                    2. Perfekt prisprediksjon (ikke realistisk)
+                    3. Svært lave lagringskostnader (<10 NOK/tonn/måned)
+                    """)
         else:
             st.info("Ingen sesonmønster tilgjengelig (krever composite deink_price variabel)")
         
