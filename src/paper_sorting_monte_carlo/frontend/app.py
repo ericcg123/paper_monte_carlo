@@ -149,6 +149,62 @@ def load_scenario_to_params(scenario: Scenario):
     st.session_state.suppliers = suppliers
 
 
+def apply_params_to_scenario(scenario: Scenario, params: dict):
+    """Anvend parametere fra UI til scenario-objektet."""
+    # Oppdater alle enkle parametere
+    for param_name, param_value in params.items():
+        if param_name in scenario.variables:
+            var = scenario.variables[param_name]
+            
+            # Oppdater basert på variabeltype
+            if var.kind == "deterministic":
+                # Deterministisk: oppdater value direkte
+                var.value = param_value
+            elif var.kind == "stochastic":
+                # Stokastisk: oppdater loc/mu parameter (forventet verdi)
+                if "loc" in var.params:
+                    var.params["loc"] = param_value
+                elif "mu" in var.params:
+                    var.params["mu"] = param_value
+                elif "low" in var.params and "high" in var.params:
+                    # For uniform/triangular: oppdater mode hvis den finnes
+                    if "mode" in var.params:
+                        var.params["mode"] = param_value
+                    else:
+                        # Ellers juster low/high rundt ny verdi
+                        old_mid = (var.params["low"] + var.params["high"]) / 2
+                        diff_low = old_mid - var.params["low"]
+                        diff_high = var.params["high"] - old_mid
+                        var.params["low"] = param_value - diff_low
+                        var.params["high"] = param_value + diff_high
+    
+    # Oppdater leverandører
+    if "suppliers" in st.session_state:
+        for supplier in st.session_state.suppliers:
+            supplier_key = supplier["name"].lower().replace(" ", "_")
+            volume_key = f"{supplier_key}_volume"
+            price_key = f"{supplier_key}_price"
+            
+            # Oppdater volum
+            if volume_key in scenario.variables:
+                var = scenario.variables[volume_key]
+                if var.kind == "deterministic":
+                    var.value = supplier["volume"]
+                elif var.kind == "stochastic":
+                    if "loc" in var.params:
+                        var.params["loc"] = supplier["volume"]
+                    elif "mu" in var.params:
+                        var.params["mu"] = supplier["volume"]
+            
+            # Oppdater pris
+            if price_key in scenario.variables:
+                var = scenario.variables[price_key]
+                if supplier["price_mechanism"] == "dynamic":
+                    var.value = -1  # Dynamisk prising
+                else:
+                    var.value = supplier["price"]  # Fast pris
+
+
 def params_changed() -> bool:
     """Sjekk om parametere har endret seg siden forrige kjøring."""
     if not st.session_state.last_run_params:
@@ -676,6 +732,9 @@ def run_simulation(iterations: int, seed: int, scenario_path: str):
     try:
         # Last scenario
         scenario = load_scenario_cached(scenario_path)
+        
+        # VIKTIG: Oppdater scenario med parametere fra UI
+        apply_params_to_scenario(scenario, st.session_state.current_params)
         
         # Kjør simulering med progress bar
         with st.spinner(f"Kjører {iterations} iterasjoner..."):
