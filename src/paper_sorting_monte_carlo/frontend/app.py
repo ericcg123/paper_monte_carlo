@@ -1948,41 +1948,12 @@ def render_storage_analysis(df: pd.DataFrame):
     st.subheader("Lagerstatus")
     
     st.write("""
-    **Lageroptimalisering for Deink-fraksjon** (1-måneders horisont)
+    **Lagerlogikk:** Sammenligner dagens observerte pris mot historisk gjennomsnitt for neste måned.
     
-    **❓ NÅVÆRENDE LOGIKK vs ALTERNATIV - Diskusjonspunkt:**
-    
-    Appen bruker for øyeblikket:
-    ```
-    Dagens pris = yearly_cycle_2024 × seasonal_jan_sampled × EUR/NOK (KJENT)
-    Forventet neste = yearly_cycle_2024 × seasonal_feb_MODE × EUR/NOK (PROJEKSJON)
-    
-    Lagre hvis: dagens < forventet neste
-    ```
-    
-    **Problem:** Når årlig volatilitet (37%) > sesongvariasjon (30%), blir yearly_cycle den dominerende 
-    faktoren. Samme cycle brukes for begge, så sesongsignalet blir svakt.
-    
-    **Alternativ tilnærming:**
-    ```
-    Dagens pris = <observert i simuleringen> (KJENT)
-    Historisk gj.snitt neste = exp(yearly_mu) × seasonal_mode × EUR/NOK_loc (HISTORISK DATA)
-    
-    Lagre hvis: dagens < historisk gj.snitt neste
-    ```
-    
-    Dette sammenligner dagens faktiske pris mot **langsiktig historisk gjennomsnitt** for neste måned,
-    ikke projisert med årets cycle.
-    
-    **Eksempel (Alternativ 2):**
-    - Januar: 1400 NOK < 1533 NOK (Feb historisk avg) → LAGRE
-    - Februar: 1520 NOK < 1472 NOK (Mars historisk avg) → SELGE
-    - Mars: 1450 NOK >= 1647 NOK (April historisk avg) → LAGRE
-    
-    Se sesonmønster lenger ned for å se de historiske gjennomsnittprisene (i NOK)
-    
-    **VIKTIG:** Denne analysen viser isolert prisarbitrasje. Se diagnostikkseksjonen nedenfor 
-    for detaljer om faktiske beslutninger og prisforskjeller.
+    **Beslutning:**
+    - Dagens pris < Historisk gjennomsnitt neste måned → **LAGRE**
+    - Dagens pris ≥ Historisk gjennomsnitt neste måned → **SELGE**
+    - Siste periode → **TVANGSSELG** (tøm lager)
     """)
     
     # Sjekk om lagerdata finnes
@@ -2029,37 +2000,68 @@ def render_storage_analysis(df: pd.DataFrame):
         st.write(f"📦 **Kapasitet:** {capacity:.0f} tonn | **Kostnad:** {storage_cost:.2f} NOK/tonn/måned")
         
         # DIAGNOSTIC: Show storage decision summary
-        st.write("### 🔍 Lagerbeslutninger (Diagnostikk)")
+        st.write("### 💰 Lagerøkonomi - Totalregnskap")
+        
+        # BEREGN TOTALREGNSKAP
+        # 1. Prisgevinst: price_differential × sold_tonnes (kun for SELL/FORCE_SELL)
+        sell_mask = storage_df['storage_decision'].isin(['sell', 'force_sell_final'])
+        price_gain = (storage_df.loc[sell_mask, 'price_differential'] * 
+                     storage_df.loc[sell_mask, 'deink_sold_tonnes']).sum()
+        
+        # 2. Lagerkostnader: storage_cost_incurred (alle perioder)
+        storage_costs = storage_df['storage_cost_incurred'].sum()
+        
+        # 3. Netto
+        net_profit = price_gain - storage_costs
+        
+        # VIS NØKKELTALL
+        col1, col2, col3 = st.columns(3)
+        with col1:
+            st.metric(
+                "Prisgevinst fra Lagring", 
+                f"{price_gain:,.0f} NOK",
+                delta="Inntjening" if price_gain > 0 else "Tap",
+                delta_color="normal" if price_gain > 0 else "inverse"
+            )
+        with col2:
+            st.metric(
+                "Lagerkostnader", 
+                f"{storage_costs:,.0f} NOK",
+                delta="Kostnad",
+                delta_color="inverse"
+            )
+        with col3:
+            st.metric(
+                "Netto Lagereffekt", 
+                f"{net_profit:,.0f} NOK",
+                delta="Overskudd" if net_profit > 0 else "Underskudd",
+                delta_color="normal" if net_profit > 0 else "inverse"
+            )
+        
+        st.caption("""
+        **Prisgevinst:** Differansen mellom pris ved lagring vs. pris ved salg (kun realiserte gevinster ved SELGE-beslutninger)  
+        **Lagerkostnader:** Total kostnad for å holde lager over alle perioder  
+        **Netto:** Prisgevinst minus lagerkostnader (ikke inkludert OpEx eller diskontering)
+        """)
+        
+        st.divider()
+        
+        # BESLUTNINGSSTATISTIKK (kompakt)
+        st.write("**Beslutningsfordeling:**")
         total_decisions = len(storage_df)
         store_count = (storage_df['storage_decision'] == 'store').sum()
         sell_count = (storage_df['storage_decision'] == 'sell').sum()
         force_sell_count = (storage_df['storage_decision'] == 'force_sell_final').sum()
         
-        col1, col2, col3, col4 = st.columns(4)
-        with col1:
-            st.metric("Totale Beslutninger", f"{total_decisions:,}")
-        with col2:
-            st.metric("LAGRE", f"{store_count:,}", delta=f"{store_count/total_decisions*100:.1f}%")
-        with col3:
-            st.metric("SELGE", f"{sell_count:,}", delta=f"{sell_count/total_decisions*100:.1f}%")
-        with col4:
-            st.metric("TVANGSSELG", f"{force_sell_count:,}", delta=f"{force_sell_count/total_decisions*100:.1f}%")
-        
-        # Show average holding time
-        avg_stored_per_decision = storage_df['deink_stored_tonnes'].mean()
-        avg_sold_per_decision = storage_df['deink_sold_tonnes'].mean()
-        avg_storage_cost_per_period = storage_df['storage_cost_incurred'].mean()
-        
-        st.write(f"**Gjennomsnitt per periode:**")
         col1, col2, col3 = st.columns(3)
         with col1:
-            st.write(f"Lagret: {avg_stored_per_decision:.1f} tonn")
+            st.metric("LAGRE", f"{store_count:,}", delta=f"{store_count/total_decisions*100:.1f}%")
         with col2:
-            st.write(f"Solgt: {avg_sold_per_decision:.1f} tonn")
+            st.metric("SELGE", f"{sell_count:,}", delta=f"{sell_count/total_decisions*100:.1f}%")
         with col3:
-            st.write(f"Lagringskostnad: {avg_storage_cost_per_period:,.0f} NOK")
+            st.metric("TVANGSSELG", f"{force_sell_count:,}", delta=f"{force_sell_count/total_decisions*100:.1f}%")
         
-        # Show price differential analysis per decision type
+        # PRISANALYSE PER BESLUTNINGSTYPE
         if 'price_differential' in storage_df.columns and 'current_deink_price' in storage_df.columns:
             st.write(f"\n**Prisanalyse per beslutningstype:**")
             
@@ -2218,15 +2220,9 @@ def render_storage_analysis(df: pd.DataFrame):
         st.plotly_chart(fig, use_container_width=True)
         
         # Show underlying seasonal pattern (mode values from YAML)
-        st.write("### 📊 Underliggende Sesonmønster (Historiske Data)")
+        st.write("### 📊 Historisk Sesonmønster")
         st.write("""
-        **Prisstruktur:**
-        - `deink_price (NOK) = yearly_cycle × seasonal_index × EUR/NOK`
-        - `yearly_cycle` ~ **Lognormal** (varierer år-til-år, stokastisk)
-        - `seasonal_index` ~ **Beta PERT** (varierer innen år, månedsvis)
-        
-        Plottet under viser **seasonal mode-verdiene** (den deterministiske sesongen). 
-        Faktiske priser multipliseres også med en **stokastisk årlig syklus** som kan variere betydelig mer.
+        Historiske gjennomsnittspriser per måned (brukes som referanse for lagringsbeslutninger).
         """)
         
         # Extract seasonal pattern directly from scenario if available
@@ -2309,57 +2305,17 @@ def render_storage_analysis(df: pd.DataFrame):
                         if yearly_cv > 0:
                             st.metric("Årlig volatilitet (sigma)", f"{yearly_cv:.1f}%")
                     
-                    st.warning(f"""
-                    **⚠️ Viktig: Nåværende Lagringlogikk**
+                    st.info(f"""
+                    **Sesongvariasjon:** {seasonal_range_pct:.1f}% (range fra laveste til høyeste måned)  
+                    **Årlig volatilitet:** {yearly_cv:.1f}% (sigma fra lognormal fordeling)
                     
-                    **Hva appen gjør nå:**
-                    ```
-                    Dagens pris (kjent): year_cycle_2024 × seasonal_jan_sampled × EUR/NOK
-                    Forventet neste måned: year_cycle_2024 × seasonal_feb_MODE × EUR/NOK
-                    
-                    Hvis dagens pris < forventet → LAGRE
-                    ```
-                    
-                    **Problem med denne tilnærmingen:**
-                    - Bruker SAMME year_cycle_2024 for begge sammenligningene
-                    - Sesongsignalet ({seasonal_range_pct:.1f}%) druknes av årlig volatilitet ({yearly_cv:.1f}%)
-                    - Sammenligner "today's sampled" med "next month's MODE", ikke en full forecast
-                    
-                    **Alternativ tilnærming (ikke implementert ennå):**
-                    ```
-                    Dagens pris (kjent): <observert pris i simuleringen>
-                    Historisk gj.snitt neste måned: exp(yearly_mu) × seasonal_mode × EUR/NOK_loc
-                                                    ≈ {mean_nok:,.0f} NOK for gjennomsnittsmåned
-                    ```
-                    
-                    Dette ville sammenligne dagens faktiske pris mot **langsiktig historisk gjennomsnitt** 
-                    for neste måned, ikke projisert med årets cycle.
-                    
-                    **Spørsmål til beslutningstaker:** Skal vi endre logikken til å sammenligne med 
-                    historisk gjennomsnitt (langsiktig), eller holde nåværende (samme år-projeksjon)?
+                    Lagerlogikken sammenligner dagens pris mot historisk gjennomsnitt for neste måned.
                     """)
         else:
             st.info("Ingen sesonmønster tilgjengelig (krever composite deink_price variabel)")
         
-        # Sammendragstekst
         st.info("""
-        **💡 Hvordan tolke resultatene:**
-        
-        **Plot 4 (Prisforskjeller per Måned)** viser om beslutningslogikken fungerer:
-        - Hvis current price < expected next month → LAGRE-beslutninger burde dominere den måneden
-        - Hvis current price >= expected next month → SELGE-beslutninger burde dominere
-        
-        **For å vurdere om lagring er lønnsomt:**
-        1. Gå til "Finansielle Metrikker"-fanen
-        2. Noter NPV **med lager** (f.eks. 500 tonn capacity)
-        3. Kjør på nytt **uten lager** (capacity = 0)
-        4. **Sammenlign NPV:** Hvis NPV er lavere med lager, er lagring ikke lønnsomt
-        
-        **Mulige årsaker til lavere NPV med lager:**
-        - OpEx fortsetter mens revenue utsettes
-        - Lagringskostnader akkumuleres
-        - Diskonteringseffekt (fremtidig revenue verdt mindre)
-        - Suboptimal timing av lagerbeslutninger
+        **💡 Vurdering:** For å se om lagring er lønnsomt, sammenlign NPV med/uten lager i "Finansielle Metrikker"-fanen.
         """)
         
     except Exception as e:

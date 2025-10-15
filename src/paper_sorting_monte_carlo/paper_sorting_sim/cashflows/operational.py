@@ -9,38 +9,37 @@ functions and the top-level financial free cash flow.
 def calculate_mean_future_deink_price(scenario, yearly_cycle_value, 
                                       current_period, total_periods, 
                                       exchange_rate):
-    """Calculate expected deink price for NEXT month (1-month horizon).
+    """Calculate expected deink price for NEXT month using HISTORICAL AVERAGE.
     
-    Uses next month's seasonal mode (historical average pattern) to guide
-    storage decisions. Simple market logic: "Should I sell now or wait one month?"
+    STRATEGY: Compare today's actual price vs. long-term historical average for next month.
     
-    Rationale:
-    - Storage is SHORT-TERM arbitrage (hold 1-2 months max)
-    - Compare current sampled price vs next month's typical price
-    - Based on 12 fixed historical monthly averages (seasonal pattern)
-    - Lagre if current < next_month_avg (price expected to rise)
-    - Selge if current >= next_month_avg (take profit now)
+    Logic:
+    - Today's price: KNOWN (sampled from yearly_cycle × seasonal × EUR/NOK)
+    - Expected next month: exp(yearly_mu) × next_seasonal_mode × EUR/NOK_loc
+    - Store if: today < historical_avg_next
     
-    Example:
-    - Januar: current=1900, next_avg=2100 → LAGRE
-    - Februar: current=2000, next_avg=2200 → LAGRE (delvis)
-    - Mars: current=2300, next_avg=2000 → SELGE (tøm lager)
+    Why historical average (not same-year projection)?
+    - When yearly volatility (37%) > seasonal variation (30%), using the same 
+      yearly_cycle for both comparisons drowns out the seasonal signal
+    - Historical avg isolates the SEASONAL pattern from year-to-year noise
+    
+    Example (status_quo with mu=4.894, EUR/NOK=11.5):
+    - Today (Jan): 1400 NOK (low sample)
+    - Historical avg Feb: 133 EUR × 0.892 × 11.5 = 1,365 NOK → SELGE
+    - Today (Feb): 1450 NOK (low sample)  
+    - Historical avg Mar: 133 EUR × 0.860 × 11.5 = 1,318 NOK → SELGE
+    - Today (Mar): 1200 NOK (very low)
+    - Historical avg Apr: 133 EUR × 0.960 × 11.5 = 1,471 NOK → LAGRE
     
     Args:
         scenario: Scenario object with deink_price variable definition
-        yearly_cycle_value: The yearly cycle value for this iteration (stochastic)
+        yearly_cycle_value: IGNORED (not used in historical average calculation)
         current_period: Current month (0-based, operational periods)
         total_periods: Total simulation periods
-        exchange_rate: EUR/NOK exchange rate
+        exchange_rate: EUR/NOK exchange rate (from current iteration)
         
     Returns:
-        float: Expected deink price for NEXT month (NOK/tonne)
-        
-    Note:
-        - Returns 0 if at final period (no next month)
-        - Uses mode from seasonal schedule (deterministic pattern)
-        - Combines with yearly cycle: next_price = cycle × next_month_mode × exchange_rate
-        - 1-MONTH HORIZON for optimal short-term storage decisions
+        float: Historical average deink price for NEXT month (NOK/tonne)
     """
     # If we're at or past the last period, no future months exist
     if current_period >= total_periods - 1:
@@ -52,29 +51,21 @@ def calculate_mean_future_deink_price(scenario, yearly_cycle_value,
     
     deink_price_var = scenario.variables['deink_price']
     
-    # Extract season_index component
+    # Extract components
     if not deink_price_var.composite or not deink_price_var.components:
         return 0.0
     
     season_index_var = deink_price_var.components.get('season_index')
+    cycle_var = deink_price_var.components.get('cycle')
+    
     if not season_index_var or not season_index_var.schedule:
         return 0.0
-    
-    # CRITICAL FIX: Look ahead only 1 month (next month's historical average)
-    # Strategy: Compare current price to NEXT month's seasonal pattern
-    # Simple market logic: "Should I sell now or wait until next month?"
-    # 
-    # Previous bugs:
-    # - v1: Looked at ALL remaining periods (10 years!) → stored forever
-    # - v2: Looked at 6 months average → still too long, over-smoothed
-    # 
-    # Optimal: Compare with next month only
-    # - Lagre hvis current < next_month_avg (kort holding)
-    # - Selge hvis current >= next_month_avg (take profit)
+    if not cycle_var or 'mu' not in cycle_var.params:
+        return 0.0
     
     next_period = current_period + 1
     if next_period >= total_periods:
-        return 0.0  # No future period to compare
+        return 0.0  # No future period
     
     # Get next month's seasonal mode (historical average pattern)
     next_month = next_period % 12
@@ -84,9 +75,13 @@ def calculate_mean_future_deink_price(scenario, yearly_cycle_value,
     next_month_params = season_index_var.schedule[next_month]
     next_month_seasonal_index = next_month_params.get('mode', 1.0)
     
-    # Combine with yearly cycle and exchange rate
-    # Uses current iteration's yearly cycle with next month's seasonal pattern
-    next_month_expected_price = yearly_cycle_value * next_month_seasonal_index * exchange_rate
+    # KEY CHANGE: Use historical average yearly cycle (exp(mu)), not sampled cycle
+    # This isolates seasonal signal from year-to-year volatility
+    import math
+    historical_yearly_eur = math.exp(cycle_var.params['mu'])  # Typical year: 133 EUR/tonn
+    
+    # Historical average price for next month
+    next_month_expected_price = historical_yearly_eur * next_month_seasonal_index * exchange_rate
     
     return next_month_expected_price
 
