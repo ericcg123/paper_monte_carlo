@@ -120,16 +120,20 @@ Se Dokumentasjonsfanen i appen for:
 ### Mappestruktur
 
 ```
-frontend/
-├── app.py                        # Hovedapplikasjon (~1200 linjer)
-├── auth.py                       # Autentiseringsmodul
-├── requirements.txt              # Python-avhengigheter
-├── start_app.ps1                 # PowerShell oppstartsscript
-├── README.md                     # Denne filen
-└── .streamlit/
-    ├── config.toml              # Streamlit-konfigurasjon (tema, server)
-    ├── secrets.toml             # Autentisering (ikke i git)
-    └── secrets.toml.example     # Mal for secrets
+src/paper_sorting_monte_carlo/
+├── frontend/                     # Frontend-applikasjon (denne mappen)
+│   ├── app.py                   # Hovedapplikasjon (~1200 linjer)
+│   ├── auth.py                  # Autentiseringsmodul
+│   ├── requirements.txt         # Python-avhengigheter
+│   ├── start_app.ps1            # PowerShell oppstartsscript
+│   ├── README.md                # Denne filen
+│   └── .streamlit/
+│       ├── config.toml          # Streamlit-konfigurasjon (tema, server)
+│       ├── secrets.toml         # Autentisering (ikke i git)
+│       └── secrets.toml.example # Mal for secrets
+├── paper_sorting_sim/           # Simuleringskode (sibling-pakke)
+├── scenarios/                   # YAML-scenariofiler
+└── ...
 ```
 
 ### Avhengigheter
@@ -178,14 +182,14 @@ Andre innstillinger i `config.toml`:
 
 ## 🐛 Feilsøking
 
-### "ModuleNotFoundError: No module named 'paper_sorting_monte_carlo'"
+### "ModuleNotFoundError: No module named 'paper_sorting_sim'"
 
 **Problem:** Python finner ikke simuleringskoden.
 
 **Løsning:**
-- Sjekk at du kjører appen fra `frontend/`-mappen
-- Sjekk at `src/paper_sorting_monte_carlo/` eksisterer i parent-mappen
-- Appen legger automatisk til `../src/` i Python-path
+- Sjekk at du kjører appen fra `src/paper_sorting_monte_carlo/frontend/`-mappen
+- Sjekk at `paper_sorting_sim/` eksisterer som sibling-mappe
+- Appen legger automatisk til parent directory i Python-path
 
 ### "KeyError: 'auth'" eller autentisering feiler
 
