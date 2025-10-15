@@ -10,8 +10,8 @@ import json
 from datetime import datetime
 from typing import Dict, Any, Optional
 
-# Legg til simuleringskoden i Python-path
-sys.path.append(str(Path(__file__).parent.parent / "src"))
+# Legg til parent directory (paper_sorting_monte_carlo) til Python-path
+sys.path.insert(0, str(Path(__file__).parent.parent))
 
 import streamlit as st
 import numpy as np
@@ -20,10 +20,10 @@ import plotly.graph_objects as go
 import plotly.express as px
 from plotly.subplots import make_subplots
 
-# Import simuleringskode
-from paper_sorting_monte_carlo.paper_sorting_sim.io import load_scenario
-from paper_sorting_monte_carlo.paper_sorting_sim.montecarlo import run_monte_carlo
-from paper_sorting_monte_carlo.paper_sorting_sim.models import Scenario
+# Import simuleringskode (fra sibling-pakke)
+from paper_sorting_sim.io import load_scenario
+from paper_sorting_sim.montecarlo import run_monte_carlo
+from paper_sorting_sim.models import Scenario
 
 # Import autentisering
 from auth import check_authentication, logout
@@ -79,7 +79,7 @@ def load_scenario_cached(scenario_path: str) -> Scenario:
 
 def get_available_scenarios() -> Dict[str, str]:
     """Hent tilgjengelige scenario-filer."""
-    scenarios_dir = Path(__file__).parent.parent / "src" / "paper_sorting_monte_carlo" / "scenarios"
+    scenarios_dir = Path(__file__).parent.parent / "scenarios"
     scenarios = {}
     
     for yaml_file in scenarios_dir.glob("*.yaml"):

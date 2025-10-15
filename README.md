@@ -122,12 +122,12 @@ cd src/paper_sorting_monte_carlo/
 
 *For stakeholders (Web interface):*
 ```powershell
-cd frontend
+cd src/paper_sorting_monte_carlo/frontend
 .\start_app.ps1
 # Opens web browser with interactive interface
 ```
 
-See `frontend/README.md` for complete frontend documentation.
+See `src/paper_sorting_monte_carlo/frontend/README.md` for complete frontend documentation.
 
 ## 🛠️ Development Guidelines
 
