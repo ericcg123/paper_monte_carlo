@@ -9,11 +9,16 @@ functions and the top-level financial free cash flow.
 def calculate_mean_future_deink_price(scenario, yearly_cycle_value, 
                                       current_period, total_periods, 
                                       exchange_rate):
-    """Calculate mean expected deink price for all remaining months.
+    """Calculate mean expected deink price for near-term future months.
     
-    Uses mean (average) of seasonal indices across remaining months.
-    This provides a statistical expectation of future prices to guide
-    storage decisions.
+    Uses mean (average) of seasonal indices for the NEXT 6 months only.
+    This provides a near-term expectation of prices to guide storage decisions,
+    avoiding the pitfall of storing indefinitely based on long-term averages.
+    
+    Rationale:
+    - Storage is a SHORT-TERM arbitrage strategy (buy low, sell high soon)
+    - Looking too far ahead (e.g., 10 years) gives misleading signals
+    - Optimal storage horizon: 3-6 months for paper market volatility
     
     Args:
         scenario: Scenario object with deink_price variable definition
@@ -23,12 +28,13 @@ def calculate_mean_future_deink_price(scenario, yearly_cycle_value,
         exchange_rate: EUR/NOK exchange rate
         
     Returns:
-        float: Mean expected deink price (NOK/tonne) across remaining months
+        float: Mean expected deink price (NOK/tonne) for next 6 months
         
     Note:
         - If no months remain (current_period >= total_periods-1), returns 0
         - Uses mode values from seasonal index schedule
         - Combines with yearly cycle: mean_price = cycle * mean(modes) * exchange_rate
+        - LIMITED TO NEXT 6 MONTHS for realistic storage decisions
     """
     # If we're at or past the last period, no future months exist
     if current_period >= total_periods - 1:
@@ -48,9 +54,15 @@ def calculate_mean_future_deink_price(scenario, yearly_cycle_value,
     if not season_index_var or not season_index_var.schedule:
         return 0.0
     
-    # Collect mode values for all remaining months
+    # CRITICAL FIX: Look ahead only 6 months (realistic storage horizon)
+    # Previous bug: looked at ALL remaining periods (up to 10 years!)
+    # This caused storing for too long, accumulating costs, negative cashflows
+    lookback_horizon = 6  # months
+    end_period = min(current_period + 1 + lookback_horizon, total_periods)
+    
+    # Collect mode values for next 6 months only
     mode_values = []
-    for future_period in range(current_period + 1, total_periods):
+    for future_period in range(current_period + 1, end_period):
         month = future_period % 12
         if month in season_index_var.schedule:
             month_params = season_index_var.schedule[month]
