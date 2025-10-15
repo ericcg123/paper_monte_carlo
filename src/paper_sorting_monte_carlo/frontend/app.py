@@ -1945,18 +1945,24 @@ def render_storage_analysis(df: pd.DataFrame):
     st.subheader("Lagerstatus")
     
     st.write("""
-    **Lageroptimalisering for Deink-fraksjon**
+    **Lageroptimalisering for Deink-fraksjon** (1-måneders horisont)
     
-    Lagring tillater utsettelse av salg til statistisk bedre prisperioder innenfor kapasitetsbegrensninger.
+    Lagring baseres på sammenligning mellom nåværende pris og forventet pris neste måned.
+    Dette gir kortsiktig prisarbitrasje med typisk 1-2 måneders holding.
     
-    **Lagringlogikk:**
-    - **Lagre**: Hvis forventet fremtidig pris > nåværende pris (og kapasitet tilgjengelig)
-    - **Selge**: Hvis nåværende pris er høy nok, eller lager er fullt
-    - **Tvangsselg**: Ved slutten av simuleringsperioden (må tømme lager)
+    **Lagringlogikk (1-måned strategi):**
+    - **Sammenligner:** Nåværende sampled pris vs. neste måneds historiske gjennomsnitt
+    - **LAGRE:** Hvis current_price < next_month_avg (pris forventes å stige)
+    - **SELGE:** Hvis current_price >= next_month_avg (ta profitt nå)
+    - **TVANGSSELG:** Ved slutten av simuleringsperioden (må tømme lager)
     
-    **VIKTIG:** Denne analysen viser isolert prisarbitrasje fra lagring. Den faktiske NPV-effekten 
-    av lagring inkluderer også terminal value-påvirkning, forced sell-tap, og komplekse timing-effekter.
-    Se advarselen nederst for full forklaring.
+    **Eksempel:**
+    - Januar: 1900 < 2100 (Feb avg) → LAGRE
+    - Februar: 2000 < 2200 (Mars avg) → LAGRE (delvis)
+    - Mars: 2300 >= 2000 (April avg) → SELGE (tøm lager)
+    
+    **VIKTIG:** Denne analysen viser isolert prisarbitrasje. Se diagnostikkseksjonen nedenfor 
+    for detaljer om faktiske beslutninger og prisforskjeller.
     """)
     
     # Sjekk om lagerdata finnes
@@ -2001,6 +2007,52 @@ def render_storage_analysis(df: pd.DataFrame):
         
         st.write(f"✅ **Lagerdata:** {len(df)} iterasjoner, {len(df['storage_decisions'].iloc[0])} perioder")
         st.write(f"📦 **Kapasitet:** {capacity:.0f} tonn | **Kostnad:** {storage_cost:.2f} NOK/tonn/måned")
+        
+        # DIAGNOSTIC: Show storage decision summary
+        st.write("### 🔍 Lagerbeslutninger (Diagnostikk)")
+        total_decisions = len(storage_df)
+        store_count = (storage_df['storage_decision'] == 'store').sum()
+        sell_count = (storage_df['storage_decision'] == 'sell').sum()
+        force_sell_count = (storage_df['storage_decision'] == 'force_sell_final').sum()
+        
+        col1, col2, col3, col4 = st.columns(4)
+        with col1:
+            st.metric("Totale Beslutninger", f"{total_decisions:,}")
+        with col2:
+            st.metric("LAGRE", f"{store_count:,}", delta=f"{store_count/total_decisions*100:.1f}%")
+        with col3:
+            st.metric("SELGE", f"{sell_count:,}", delta=f"{sell_count/total_decisions*100:.1f}%")
+        with col4:
+            st.metric("TVANGSSELG", f"{force_sell_count:,}", delta=f"{force_sell_count/total_decisions*100:.1f}%")
+        
+        # Show average holding time
+        avg_stored_per_decision = storage_df['deink_stored_tonnes'].mean()
+        avg_sold_per_decision = storage_df['deink_sold_tonnes'].mean()
+        avg_storage_cost_per_period = storage_df['storage_cost_incurred'].mean()
+        
+        st.write(f"**Gjennomsnitt per periode:**")
+        col1, col2, col3 = st.columns(3)
+        with col1:
+            st.write(f"Lagret: {avg_stored_per_decision:.1f} tonn")
+        with col2:
+            st.write(f"Solgt: {avg_sold_per_decision:.1f} tonn")
+        with col3:
+            st.write(f"Lagringskostnad: {avg_storage_cost_per_period:,.0f} NOK")
+        
+        # Show price differential analysis
+        if 'price_differential' in storage_df.columns and 'current_deink_price' in storage_df.columns:
+            st.write(f"\n**Prisanalyse:**")
+            avg_current_price = storage_df['current_deink_price'].mean()
+            avg_future_price = storage_df['mean_future_deink_price'].mean()
+            avg_diff = storage_df['price_differential'].mean()
+            
+            col1, col2, col3 = st.columns(3)
+            with col1:
+                st.write(f"Gj.snitt nåværende pris: {avg_current_price:,.0f} NOK/tonn")
+            with col2:
+                st.write(f"Gj.snitt forventet neste måned: {avg_future_price:,.0f} NOK/tonn")
+            with col3:
+                st.write(f"Gj.snitt prisdifferanse: {avg_diff:,.0f} NOK/tonn")
         
         st.divider()
         
@@ -2201,18 +2253,19 @@ def render_storage_analysis(df: pd.DataFrame):
         **Hvorfor?** Lagring påvirker kontantstrømmene direkte i simuleringen, og disse blir allerede 
         diskontert i NPV-beregningen. Den faktiske NPV-effekten inkluderer også:
         
-        1. **Terminal Value-påvirkning**: Lager ved slutten reduserer terminal value betydelig
-        2. **Forced sell-tap**: Alt lager må tvangsselges ved slutten, ofte til dårlige priser
-        3. **Kompleks timing**: Hele kontantstrøm-profilen endres, ikke bare enkelte transaksjoner
-        4. **Kapitalbinding**: Opportunity cost gjennom hele perioden
+        1. **OpEx fortsetter mens vi lagrer**: Lønn, energi, osv. må betales hver måned
+        2. **Diskonteringseffekt**: Revenue utsettes → lavere nåverdi
+        3. **Terminal Value-påvirkning**: Lager ved slutten kan redusere terminal value
+        4. **Forced sell-tap**: Alt lager må tvangsselges ved slutten
         
         **For å se den FAKTISKE effekten av lagring:**
-        - Kjør simulering UTEN lager (sett capacity = 0)
-        - Sammenlign NPV mellom scenariene
-        - Forskjellen = Real NPV-effekt av lagring
+        - Sammenlign NPV i "Finansielle Metrikker"-fanen
+        - Kjør én gang MED lager (f.eks. 500 tonn)
+        - Kjør én gang UTEN lager (capacity = 0)
+        - **Forskjellen = Real NPV-effekt av lagring**
         
-        **Tommelfingerregel:** Hvis NPV er lavere MED lager, er lagring ikke lønnsomt uansett 
-        hva tallene over viser!
+        **Se diagnostikkseksjonen over** for detaljer om lagerbeslutninger, prisdifferanser,
+        og faktisk lagringsatferd i simuleringen.
         """)
         
         # Statistikk
