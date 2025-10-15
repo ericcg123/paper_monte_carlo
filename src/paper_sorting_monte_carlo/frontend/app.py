@@ -1828,6 +1828,16 @@ def render_input_variables(df: pd.DataFrame, scenario: dict = None):
             'stds': [df['occ_price'].std() * exchange_rate * 0.15] * 12
         }
     
+    if 'mix_price' in df.columns:
+        # Mix har sesongvariasjon (følger samme mønster som OCC)
+        mix_seasonal = [0.87, 0.90, 0.93, 1.00, 1.06, 1.12, 1.10, 1.06, 1.02, 0.96, 0.89, 0.82]
+        mix_mean = df['mix_price'].mean()
+        exchange_rate = df.get('eur_nok_exchange_rate', pd.Series([11.5] * len(df))).mean()
+        temporal_vars['Mix-pris'] = {
+            'means': [mix_mean * exchange_rate * s for s in mix_seasonal],
+            'stds': [df['mix_price'].std() * exchange_rate * 0.15] * 12
+        }
+    
     if len(temporal_vars) > 0:
         # Lag subplot layout
         n_vars = len(temporal_vars)
