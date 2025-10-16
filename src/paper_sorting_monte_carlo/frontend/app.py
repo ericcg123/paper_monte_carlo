@@ -806,7 +806,7 @@ def render_results_tab():
         "Økonomi",
         "Sensitivitet",
         "Leverandører",
-        "Produksjon & Inntekt",
+        "Produksjon",
         "Kapasitetsutnyttelse",
         # "Lagerstatus",  # KOMMER SENERE
         "Input-variabler",
@@ -1583,162 +1583,172 @@ def render_supplier_analysis(df: pd.DataFrame):
 
 
 def render_operational_metrics(df: pd.DataFrame):
-    """Render operasjonelle metrikker med detaljerte plots."""
-    st.subheader("Operasjonelle Metrikker")
+    """Render produksjonsmetrikker: volum og yields."""
+    st.subheader("Produksjonsanalyse")
+    
+    st.write("""
+    Analyse av produksjonsvolumer og prosessutbytter på tvers av alle Monte Carlo-iterasjoner.
+    """)
     
     # Sjekk hvilke data som er tilgjengelig
     has_yields = all(col in df.columns for col in ['deink_yield', 'occ_yield', 'beverage_carton_yield'])
-    has_capacity = 'sorting_capacity_tonnes_per_hour' in df.columns
-    has_prices = all(col in df.columns for col in ['deink_price', 'occ_price', 'beverage_carton_price'])
     has_volumes = 'upstream_volume' in df.columns
     
-    if not (has_yields or has_capacity):
-        st.warning("Operasjonelle data ikke tilgjengelig")
+    if not (has_yields and has_volumes):
+        st.warning("Produksjonsdata ikke tilgjengelig")
         return
     
-    # 1. Inntektsfordeling per produktfraksjon (hvis mulig)
-    if has_yields and has_prices and has_volumes:
-        st.write("**Inntektsfordeling per Produktfraksjon**")
-        
-        # Hent EUR/NOK kurs (hvis tilgjengelig)
-        exchange_rate = df.get('eur_nok_exchange_rate', pd.Series([11.5] * len(df))).mean()
-        
-        # Beregn volumet per fraksjon
-        deink_vol = df['upstream_volume'] * df['deink_yield']
-        occ_vol = df['upstream_volume'] * df['occ_yield']
-        bc_vol = df['upstream_volume'] * df['beverage_carton_yield']
-        
-        # Konverter EUR-priser til NOK (deink og OCC er i EUR i dataframen)
-        deink_price_nok = df['deink_price'] * exchange_rate
-        occ_price_nok = df['occ_price'] * exchange_rate
-        mix_price_nok = df.get('mix_price', pd.Series([0] * len(df))) * exchange_rate
-        
-        # Beregn inntekt per fraksjon (årlig) med NOK-priser
-        deink_revenue = deink_vol * deink_price_nok
-        occ_revenue = occ_vol * occ_price_nok
-        bc_revenue = bc_vol * df['beverage_carton_price']  # Allerede i NOK
-        
-        # Gjennomsnittlige verdier
-        avg_deink_rev = deink_revenue.mean()
-        avg_occ_rev = occ_revenue.mean()
-        avg_bc_rev = bc_revenue.mean()
-        total_rev = avg_deink_rev + avg_occ_rev + avg_bc_rev
-        
-        # Mix revenue (hvis tilgjengelig)
-        if 'mix_price' in df.columns:
-            # Beregn mix yield som residual
-            mix_yield = 1 - (df['deink_yield'] + df['occ_yield'] + df['beverage_carton_yield'])
-            mix_vol = df['upstream_volume'] * mix_yield
-            mix_revenue = mix_vol * mix_price_nok
-            avg_mix_rev = mix_revenue.mean()
-            total_rev += avg_mix_rev
-        else:
-            avg_mix_rev = 0
-        
-        # Lag subplots
-        fig = make_subplots(
-            rows=2, cols=2,
-            subplot_titles=("Inntektsfordeling", "Volumfordeling",
-                            "Prissammenligning (NOK/tonn)", "Inntekt per Fraksjon"),
-            specs=[[{"type": "domain"}, {"type": "domain"}],
-                   [{"type": "xy"}, {"type": "xy"}]]
-        )
-        
-        # Pie charts
-        fractions = ['Deink', 'OCC', 'Drikkekarton']
-        revenues = [avg_deink_rev, avg_occ_rev, avg_bc_rev]
-        volumes_avg = [deink_vol.mean(), occ_vol.mean(), bc_vol.mean()]
-        prices_avg = [deink_price_nok.mean(), occ_price_nok.mean(), df['beverage_carton_price'].mean()]
-        
-        if avg_mix_rev > 0:
-            fractions.append('Mix')
-            revenues.append(avg_mix_rev)
-            volumes_avg.append(mix_vol.mean())
-            prices_avg.append(mix_price_nok.mean())
-        
-        # 1. Revenue pie
-        fig.add_trace(go.Pie(
-            labels=fractions,
-            values=revenues,
-            hole=0.3,
-            hovertemplate="<b>%{label}</b><br>Inntekt: %{value:,.0f} NOK/år<br>Andel: %{percent}<extra></extra>"
-        ), row=1, col=1)
-        
-        # 2. Volume pie
-        fig.add_trace(go.Pie(
-            labels=fractions,
-            values=volumes_avg,
-            hole=0.3,
-            hovertemplate="<b>%{label}</b><br>Volum: %{value:,.0f} tonn/år<br>Andel: %{percent}<extra></extra>"
-        ), row=1, col=2)
-        
-        # 3. Price comparison box plot (viser stokastisk variasjon)
-        for i, fraction in enumerate(fractions):
-            if fraction == 'Deink':
-                price_data = deink_price_nok
-            elif fraction == 'OCC':
-                price_data = occ_price_nok
-            elif fraction == 'Drikkekartong':
-                price_data = df['beverage_carton_price']
-            else:  # Mix
-                price_data = mix_price_nok
-            
-            fig.add_trace(go.Box(
-                y=price_data,
-                name=fraction,
-                marker_color=[COLORS['primary'], COLORS['accent'], COLORS['secondary'], '#7F8284'][i],
-                boxmean='sd',
-                hovertemplate=f"<b>{fraction}</b><br>Pris: %{{y:,.0f}} NOK/tonn<extra></extra>",
-                showlegend=False
-            ), row=2, col=1)
-        
-        fig.update_xaxes(ticktext=fractions, tickvals=list(range(len(fractions))), row=2, col=1)
-        fig.update_yaxes(title_text="Pris (NOK/tonn)", row=2, col=1)
-        
-        # 4. Revenue bar
-        fig.add_trace(go.Bar(
-            x=fractions,
-            y=revenues,
-            marker_color=[COLORS['primary'], COLORS['accent'], COLORS['secondary'], '#7F8284'][:len(fractions)],
-            hovertemplate="<b>%{x}</b><br>Inntekt: %{y:,.0f} NOK/år<extra></extra>"
-        ), row=2, col=2)
-        fig.update_yaxes(title_text="Inntekt (NOK/år)", row=2, col=2)
-        
-        fig.update_layout(
-            height=700,
-            showlegend=False
-        )
-        
-        st.plotly_chart(fig, use_container_width=True)
+    # === NØKKELTALL ===
+    st.write("### 📊 Nøkkeltall")
     
-    # 2. Prosessutbytter og Kapasitet (tabeller)
+    col1, col2, col3, col4 = st.columns(4)
+    
+    with col1:
+        total_input = df['upstream_volume'].mean()
+        st.metric("Gjennomsnittlig Innmating", f"{total_input:,.0f} tonn/år",
+                 delta=f"± {df['upstream_volume'].std():,.0f} tonn")
+    
+    with col2:
+        deink_yield_avg = df['deink_yield'].mean()
+        st.metric("Deink Utbytte", f"{deink_yield_avg * 100:.1f}%",
+                 delta=f"± {df['deink_yield'].std() * 100:.1f}%")
+    
+    with col3:
+        occ_yield_avg = df['occ_yield'].mean()
+        st.metric("OCC Utbytte", f"{occ_yield_avg * 100:.1f}%",
+                 delta=f"± {df['occ_yield'].std() * 100:.1f}%")
+    
+    with col4:
+        bc_yield_avg = df['beverage_carton_yield'].mean()
+        st.metric("Drikkekartong Utbytte", f"{bc_yield_avg * 100:.1f}%",
+                 delta=f"± {df['beverage_carton_yield'].std() * 100:.1f}%")
+    
+    st.divider()
+    
+    # === PRODUKSJONSVOLUM ===
+    st.write("### 📦 Produksjonsvolum per Fraksjon")
+    
+    # Beregn volum per fraksjon for alle iterasjoner
+    deink_vol = df['upstream_volume'] * df['deink_yield']
+    occ_vol = df['upstream_volume'] * df['occ_yield']
+    bc_vol = df['upstream_volume'] * df['beverage_carton_yield']
+    
+    # Beregn mix som residual
+    mix_yield = 1 - (df['deink_yield'] + df['occ_yield'] + df['beverage_carton_yield'])
+    mix_vol = df['upstream_volume'] * mix_yield
+    
+    # Lag 2×2 subplot grid
+    fig = make_subplots(
+        rows=2, cols=2,
+        subplot_titles=(
+            "Produksjonsvolum per Fraksjon (Box Plot)",
+            "Prosessutbytter (Box Plot)",
+            "Total Innmating (Histogram)",
+            "Volumfordeling (Gjennomsnitt)"
+        ),
+        specs=[[{"type": "xy"}, {"type": "xy"}],
+               [{"type": "xy"}, {"type": "domain"}]]
+    )
+    
+    # Plot 1: Volumfordeling box plot
+    fractions = ['Deink', 'OCC', 'Drikkekartong', 'Mix']
+    volumes = [deink_vol, occ_vol, bc_vol, mix_vol]
+    colors = [COLORS['primary'], COLORS['secondary'], COLORS['accent'], '#7F8284']
+    
+    for i, (fraction, vol, color) in enumerate(zip(fractions, volumes, colors)):
+        fig.add_trace(go.Box(
+            y=vol,
+            name=fraction,
+            marker_color=color,
+            boxmean='sd',
+            hovertemplate=f"<b>{fraction}</b><br>Volum: %{{y:,.0f}} tonn/år<extra></extra>",
+            showlegend=False
+        ), row=1, col=1)
+    
+    fig.update_yaxes(title_text="Volum (tonn/år)", row=1, col=1)
+    
+    # Plot 2: Prosessutbytter box plot
+    yields = [df['deink_yield'] * 100, df['occ_yield'] * 100, df['beverage_carton_yield'] * 100, mix_yield * 100]
+    
+    for i, (fraction, yld, color) in enumerate(zip(fractions, yields, colors)):
+        fig.add_trace(go.Box(
+            y=yld,
+            name=fraction,
+            marker_color=color,
+            boxmean='sd',
+            hovertemplate=f"<b>{fraction}</b><br>Utbytte: %{{y:.1f}}%<extra></extra>",
+            showlegend=False
+        ), row=1, col=2)
+    
+    fig.update_yaxes(title_text="Utbytte (%)", row=1, col=2)
+    
+    # Plot 3: Total innmating histogram
+    fig.add_trace(go.Histogram(
+        x=df['upstream_volume'],
+        nbinsx=30,
+        marker_color=COLORS['primary'],
+        opacity=0.7,
+        showlegend=False,
+        hovertemplate="Innmating: %{x:,.0f} tonn/år<br>Frekvens: %{y}<extra></extra>"
+    ), row=2, col=1)
+    
+    fig.add_vline(
+        x=df['upstream_volume'].mean(),
+        line_dash="dash",
+        line_color=COLORS['success'],
+        annotation_text=f"μ={df['upstream_volume'].mean():,.0f} tonn",
+        row=2, col=1
+    )
+    
+    fig.update_xaxes(title_text="Total Innmating (tonn/år)", row=2, col=1)
+    fig.update_yaxes(title_text="Frekvens", row=2, col=1)
+    
+    # Plot 4: Volumfordeling pie chart (gjennomsnitt)
+    volumes_avg = [vol.mean() for vol in volumes]
+    
+    fig.add_trace(go.Pie(
+        labels=fractions,
+        values=volumes_avg,
+        marker=dict(colors=colors),
+        hole=0.3,
+        hovertemplate="<b>%{label}</b><br>%{value:,.0f} tonn/år<br>%{percent}<extra></extra>"
+    ), row=2, col=2)
+    
+    fig.update_layout(
+        height=800,
+        showlegend=False
+    )
+    
+    st.plotly_chart(fig, use_container_width=True)
+    
+    # === DETALJERT STATISTIKK ===
+    st.write("### 📋 Detaljert Statistikk")
+    
     col1, col2 = st.columns(2)
     
     with col1:
-        if has_yields:
-            st.write("**Prosessutbytter (gjennomsnitt)**")
-            yields_df = pd.DataFrame({
-                "Fraksjon": ["Deink", "OCC", "Drikkekarton"],
-                "Utbytte (%)": [
-                    f"{df['deink_yield'].mean() * 100:.1f}%",
-                    f"{df['occ_yield'].mean() * 100:.1f}%",
-                    f"{df['beverage_carton_yield'].mean() * 100:.1f}%"
-                ]
-            })
-            st.dataframe(yields_df, hide_index=True, use_container_width=True)
+        st.write("**Produksjonsvolum (tonn/år)**")
+        vol_stats = pd.DataFrame({
+            "Fraksjon": fractions,
+            "Gjennomsnitt": [f"{vol.mean():,.0f}" for vol in volumes],
+            "Median": [f"{vol.median():,.0f}" for vol in volumes],
+            "Std.avvik": [f"{vol.std():,.0f}" for vol in volumes],
+            "Min": [f"{vol.min():,.0f}" for vol in volumes],
+            "Max": [f"{vol.max():,.0f}" for vol in volumes]
+        })
+        st.dataframe(vol_stats, hide_index=True, use_container_width=True)
     
     with col2:
-        if has_capacity:
-            st.write("**Kapasitet**")
-            capacity_df = pd.DataFrame({
-                "Metrikk": ["Sorteringskapasitet", "Effektivitet", "Nedetid"],
-                "Verdi": [
-                    f"{df['sorting_capacity_tonnes_per_hour'].mean():.1f} tonn/time",
-                    f"{df.get('effective_sorting_efficiency', pd.Series([0.75])).mean() * 100:.0f}%",
-                    f"{df.get('unforeseen_downtime_percentage', pd.Series([0.15])).mean() * 100:.0f}%"
-                ]
-            })
-            st.dataframe(capacity_df, hide_index=True, use_container_width=True)
+        st.write("**Prosessutbytter (%)**")
+        yield_stats = pd.DataFrame({
+            "Fraksjon": fractions,
+            "Gjennomsnitt": [f"{yld.mean():.2f}%" for yld in yields],
+            "Median": [f"{yld.median():.2f}%" for yld in yields],
+            "Std.avvik": [f"{yld.std():.2f}%" for yld in yields],
+            "Min": [f"{yld.min():.2f}%" for yld in yields],
+            "Max": [f"{yld.max():.2f}%" for yld in yields]
+        })
+        st.dataframe(yield_stats, hide_index=True, use_container_width=True)
 
 
 def render_capacity_analysis(df: pd.DataFrame):
@@ -2749,10 +2759,12 @@ def render_documentation_tab():
     - Prissammenligning og usikkerhet
     - Total volumfordeling
     
-    **Produksjon & Inntekt:**
-    - Inntektsfordeling per produktfraksjon
-    - Volumfordeling og prissammenligning
-    - Prosessutbytter og kapasitetsmetrikker
+    **Produksjon:**
+    - Produksjonsvolum per fraksjon (box plots)
+    - Prosessutbytter (box plots)
+    - Total innmating (histogram)
+    - Volumfordeling (pie chart)
+    - Detaljert statistikk for volum og yields
     
     **Kapasitetsutnyttelse:**
     - Kapasitetsutnyttelse-fordeling
