@@ -9,26 +9,37 @@ functions and the top-level financial free cash flow.
 def calculate_mean_future_deink_price(scenario, yearly_cycle_value, 
                                       current_period, total_periods, 
                                       exchange_rate):
-    """Calculate mean expected deink price for all remaining months.
+    """Calculate expected deink price for NEXT month using HISTORICAL AVERAGE.
     
-    Uses mean (average) of seasonal indices across remaining months.
-    This provides a statistical expectation of future prices to guide
-    storage decisions.
+    STRATEGY: Compare today's actual price vs. long-term historical average for next month.
+    
+    Logic:
+    - Today's price: KNOWN (sampled from yearly_cycle × seasonal × EUR/NOK)
+    - Expected next month: exp(yearly_mu) × next_seasonal_mode × EUR/NOK_loc
+    - Store if: today < historical_avg_next
+    
+    Why historical average (not same-year projection)?
+    - When yearly volatility (37%) > seasonal variation (30%), using the same 
+      yearly_cycle for both comparisons drowns out the seasonal signal
+    - Historical avg isolates the SEASONAL pattern from year-to-year noise
+    
+    Example (status_quo with mu=4.894, EUR/NOK=11.5):
+    - Today (Jan): 1400 NOK (low sample)
+    - Historical avg Feb: 133 EUR × 0.892 × 11.5 = 1,365 NOK → SELGE
+    - Today (Feb): 1450 NOK (low sample)  
+    - Historical avg Mar: 133 EUR × 0.860 × 11.5 = 1,318 NOK → SELGE
+    - Today (Mar): 1200 NOK (very low)
+    - Historical avg Apr: 133 EUR × 0.960 × 11.5 = 1,471 NOK → LAGRE
     
     Args:
         scenario: Scenario object with deink_price variable definition
-        yearly_cycle_value: The yearly cycle value for this iteration
+        yearly_cycle_value: IGNORED (not used in historical average calculation)
         current_period: Current month (0-based, operational periods)
         total_periods: Total simulation periods
-        exchange_rate: EUR/NOK exchange rate
+        exchange_rate: EUR/NOK exchange rate (from current iteration)
         
     Returns:
-        float: Mean expected deink price (NOK/tonne) across remaining months
-        
-    Note:
-        - If no months remain (current_period >= total_periods-1), returns 0
-        - Uses mode values from seasonal index schedule
-        - Combines with yearly cycle: mean_price = cycle * mean(modes) * exchange_rate
+        float: Historical average deink price for NEXT month (NOK/tonne)
     """
     # If we're at or past the last period, no future months exist
     if current_period >= total_periods - 1:
@@ -40,33 +51,39 @@ def calculate_mean_future_deink_price(scenario, yearly_cycle_value,
     
     deink_price_var = scenario.variables['deink_price']
     
-    # Extract season_index component
+    # Extract components
     if not deink_price_var.composite or not deink_price_var.components:
         return 0.0
     
     season_index_var = deink_price_var.components.get('season_index')
+    cycle_var = deink_price_var.components.get('cycle')
+    
     if not season_index_var or not season_index_var.schedule:
         return 0.0
-    
-    # Collect mode values for all remaining months
-    mode_values = []
-    for future_period in range(current_period + 1, total_periods):
-        month = future_period % 12
-        if month in season_index_var.schedule:
-            month_params = season_index_var.schedule[month]
-            mode = month_params.get('mode', 1.0)
-            mode_values.append(mode)
-    
-    # Calculate mean of mode values
-    if not mode_values:
+    if not cycle_var or 'mu' not in cycle_var.params:
         return 0.0
     
-    mean_seasonal_index = sum(mode_values) / len(mode_values)
+    next_period = current_period + 1
+    if next_period >= total_periods:
+        return 0.0  # No future period
     
-    # Combine with yearly cycle and exchange rate
-    mean_price_nok = yearly_cycle_value * mean_seasonal_index * exchange_rate
+    # Get next month's seasonal mode (historical average pattern)
+    next_month = next_period % 12
+    if next_month not in season_index_var.schedule:
+        return 0.0
     
-    return mean_price_nok
+    next_month_params = season_index_var.schedule[next_month]
+    next_month_seasonal_index = next_month_params.get('mode', 1.0)
+    
+    # KEY CHANGE: Use historical average yearly cycle (exp(mu)), not sampled cycle
+    # This isolates seasonal signal from year-to-year volatility
+    import math
+    historical_yearly_eur = math.exp(cycle_var.params['mu'])  # Typical year: 133 EUR/tonn
+    
+    # Historical average price for next month
+    next_month_expected_price = historical_yearly_eur * next_month_seasonal_index * exchange_rate
+    
+    return next_month_expected_price
 
 def calculate_total_upstream_volume(params: dict) -> float:
     """Calculate total upstream volume from all suppliers dynamically.

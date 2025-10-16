@@ -95,12 +95,15 @@ def free_cashflow(params: dict, period: int, revenue: float = None, opex: float 
 def calculate_terminal_value(terminal_avg_fcf: float, params: dict, detailed_years: int) -> float:
     """Calculate terminal value for remaining asset life beyond detailed modeling period.
     
-    Uses the average FCF from the final 2-3 years as a proxy for cash flows in the terminal
-    period, with optional growth factor applied. Multi-year averaging reduces sensitivity
-    to single-year volatility.
+    Uses the average FCF from ALL operational years (excluding capex period) as a proxy 
+    for cash flows in the terminal period, with optional growth factor applied. 
+    This approach:
+    - Avoids capex distortion (period 0)
+    - Avoids end-of-period artifacts (e.g., forced inventory liquidation)
+    - Provides stable estimate of "normal operations" FCF
     
     Args:
-        terminal_avg_fcf: Average monthly FCF from final years (NOK/month)
+        terminal_avg_fcf: Average monthly FCF from all operational periods (NOK/month)
         params: Dictionary with discount_rate, asset_life_years, and terminal_growth_rate
         detailed_years: Number of years in detailed modeling period (from scenario.years)
     
