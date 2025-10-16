@@ -55,12 +55,12 @@ variables:
   service_maintenance_cost_annual:
     kind: stochastic
     distribution: normal
-    params: {loc: 1200000, scale: 60000}  # NOK per year (equipment service, repairs)
+    params: {loc: 2000000, scale: 60000}  # NOK per year (equipment service, repairs)
 
   fuel_cost_annual:
     kind: stochastic
     distribution: normal
-    params: {loc: 250000, scale: 25000}  # NOK per year (diesel for all vehicles/equipment)
+    params: {loc: 350000, scale: 25000}  # NOK per year (diesel for all vehicles/equipment)
 
   baling_wire_cost_annual:
     kind: stochastic
@@ -75,7 +75,7 @@ variables:
   administrative_cost_annual:
     kind: stochastic
     distribution: normal
-    params: {loc: 500000, scale: 25000}  # NOK per year (office overhead, management, accounting, IT)
+    params: {loc: 1000000, scale: 25000}  # NOK per year (office overhead, management, accounting, IT)
 
   # =============================================================================
   # LABOR COSTS - SHIFT-BASED STRUCTURE
@@ -94,7 +94,7 @@ variables:
     
   enable_saturday_overflow_work:
     kind: deterministic
-    value: 1  # 1 = enabled, 0 = disabled
+    value: 0  # 1 = enabled, 0 = disabled
     
   saturday_shift_workers:
     kind: deterministic

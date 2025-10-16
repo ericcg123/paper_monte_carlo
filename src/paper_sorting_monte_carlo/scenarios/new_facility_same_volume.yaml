@@ -60,7 +60,7 @@ variables:
   fuel_cost_annual:
     kind: stochastic
     distribution: normal
-    params: {loc: 250000, scale: 25000}  # NOK per year (diesel for all vehicles/equipment)
+    params: {loc: 350000, scale: 25000}  # NOK per year (diesel for all vehicles/equipment)
 
   baling_wire_cost_annual:
     kind: stochastic
@@ -75,7 +75,7 @@ variables:
   administrative_cost_annual:
     kind: stochastic
     distribution: normal
-    params: {loc: 295000, scale: 22000}  # NOK per year (office overhead, management, accounting, IT)
+    params: {loc: 1000000, scale: 22000}  # NOK per year (office overhead, management, accounting, IT)
 
   # =============================================================================
   # LABOR COSTS - SHIFT-BASED STRUCTURE
@@ -98,7 +98,7 @@ variables:
     
   saturday_shift_workers:
     kind: deterministic
-    value: 2  # Reduced crew for overflow processing
+    value: 0  # Reduced crew for overflow processing
     
   saturday_work_frequency_when_overflow:
     kind: stochastic
@@ -324,8 +324,7 @@ variables:
       
   effective_sorting_efficiency:
     kind: deterministic
-    value: 0.75  # 6 effective sorting hours per 8-hour shift (material handling time)
-
+    value: 0.9  
   unforeseen_downtime_percentage:
     kind: stochastic
     distribution: triangular
