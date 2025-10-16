@@ -1304,96 +1304,58 @@ def render_economic_statement(df: pd.DataFrame):
         # === PLOTS ===
         st.write("### 📈 Økonomisk Analyse")
         
-        # Lag 4 subplots: Revenue breakdown, Cost breakdown, Monthly trend, Margin distribution
-        fig = make_subplots(
-            rows=2, cols=2,
-            subplot_titles=("Inntektsfordeling", "Kostnadsfordeling",
-                           "Månedlig Inntekt vs Kostnader", "EBITDA-fordeling"),
-            specs=[[{"type": "domain"}, {"type": "domain"}],
-                   [{"type": "xy"}, {"type": "xy"}]],
-            vertical_spacing=0.15
-        )
+        # To enkle, separate plots
+        col1, col2 = st.columns(2)
         
-        # 1. Revenue breakdown (pie chart)
-        revenue_labels = ['Deink', 'OCC', 'Drikkekartong']
-        revenue_values = [deink_revenue, occ_revenue, carton_revenue]
-        revenue_colors = [COLORS['primary'], COLORS['secondary'], COLORS['accent']]
-        if mix_revenue > 0:
-            revenue_labels.append('Mix')
-            revenue_values.append(mix_revenue)
-            revenue_colors.append(COLORS['success'])
+        with col1:
+            # Inntektsfordeling
+            revenue_labels = ['Deink', 'OCC', 'Drikkekartong']
+            revenue_values = [deink_revenue, occ_revenue, carton_revenue]
+            revenue_colors = [COLORS['primary'], COLORS['secondary'], COLORS['accent']]
+            if mix_revenue > 0:
+                revenue_labels.append('Mix')
+                revenue_values.append(mix_revenue)
+                revenue_colors.append(COLORS['success'])
+            
+            fig_revenue = go.Figure(data=[go.Pie(
+                labels=revenue_labels,
+                values=revenue_values,
+                marker=dict(colors=revenue_colors),
+                hole=0.3,
+                hovertemplate="<b>%{label}</b><br>%{value:,.0f} NOK<br>%{percent}<extra></extra>"
+            )])
+            
+            fig_revenue.update_layout(
+                title="Inntektsfordeling",
+                height=400,
+                showlegend=True
+            )
+            
+            st.plotly_chart(fig_revenue, use_container_width=True)
         
-        fig.add_trace(go.Pie(
-            labels=revenue_labels,
-            values=revenue_values,
-            marker=dict(colors=revenue_colors),
-            hovertemplate="<b>%{label}</b><br>%{value:,.0f} NOK<br>%{percent}<extra></extra>"
-        ), row=1, col=1)
-        
-        # 2. Cost breakdown (pie chart)
-        cost_labels = ['Materialer', 'Lønn', 'Energi', 'Service', 'Drivstoff', 
-                      'Balletråd', 'Forsikring', 'Admin']
-        cost_values = [material_cost_mean, labor_cost, energy_cost, service_cost,
-                      fuel_cost, wire_cost, insurance_cost, admin_cost]
-        cost_colors = px.colors.qualitative.Set3[:len(cost_labels)]
-        
-        fig.add_trace(go.Pie(
-            labels=cost_labels,
-            values=cost_values,
-            marker=dict(colors=cost_colors),
-            hovertemplate="<b>%{label}</b><br>%{value:,.0f} NOK<br>%{percent}<extra></extra>"
-        ), row=1, col=2)
-        
-        # 3. Monthly trend
-        monthly_revenue = revenue_matrix.mean(axis=0)
-        monthly_opex_abs = np.abs(opex_matrix.mean(axis=0))
-        months = list(range(len(monthly_revenue)))
-        
-        fig.add_trace(go.Scatter(
-            x=months, y=monthly_revenue,
-            mode='lines', name='Inntekt',
-            line=dict(color='green', width=2),
-            hovertemplate="Måned %{x}<br>Inntekt: %{y:,.0f} NOK<extra></extra>"
-        ), row=2, col=1)
-        
-        fig.add_trace(go.Scatter(
-            x=months, y=monthly_opex_abs,
-            mode='lines', name='Kostnader',
-            line=dict(color='red', width=2),
-            hovertemplate="Måned %{x}<br>Kostnader: %{y:,.0f} NOK<extra></extra>"
-        ), row=2, col=1)
-        
-        # 4. EBITDA distribution
-        annual_ebitda_per_iter = (revenue_matrix.sum(axis=1) + opex_matrix.sum(axis=1))
-        
-        fig.add_trace(go.Histogram(
-            x=annual_ebitda_per_iter,
-            nbinsx=30,
-            marker_color=COLORS['primary'],
-            opacity=0.7,
-            showlegend=False,
-            hovertemplate="EBITDA: %{x:,.0f} NOK<br>Frekvens: %{y}<extra></extra>"
-        ), row=2, col=2)
-        
-        # Add mean line
-        fig.add_vline(x=annual_ebitda_per_iter.mean(), 
-                     line_dash="dash", line_color=COLORS['success'],
-                     annotation_text=f"μ={annual_ebitda_per_iter.mean():,.0f} NOK",
-                     row=2, col=2)
-        
-        # Oppdater bare row 2 akser (row 1 er pie charts som ikke har akser)
-        fig.update_xaxes(title_text="Måned", row=2, col=1)
-        fig.update_yaxes(title_text="NOK", row=2, col=1)
-        fig.update_xaxes(title_text="EBITDA (NOK/år)", row=2, col=2)
-        fig.update_yaxes(title_text="Frekvens", row=2, col=2)
-        
-        fig.update_layout(
-            height=800,
-            showlegend=True,
-            legend=dict(orientation="h", yanchor="bottom", y=-0.1, xanchor="center", x=0.5)
-        )
-        
-        st.plotly_chart(fig, use_container_width=True)
+        with col2:
+            # Kostnadsfordeling
+            cost_labels = ['Materialer', 'Lønn', 'Energi', 'Service', 'Drivstoff', 
+                          'Balletråd', 'Forsikring', 'Admin']
+            cost_values = [material_cost_mean, labor_cost, energy_cost, service_cost,
+                          fuel_cost, wire_cost, insurance_cost, admin_cost]
+            cost_colors = px.colors.qualitative.Set3[:len(cost_labels)]
+            
+            fig_cost = go.Figure(data=[go.Pie(
+                labels=cost_labels,
+                values=cost_values,
+                marker=dict(colors=cost_colors),
+                hole=0.3,
+                hovertemplate="<b>%{label}</b><br>%{value:,.0f} NOK<br>%{percent}<extra></extra>"
+            )])
+            
+            fig_cost.update_layout(
+                title="Kostnadsfordeling",
+                height=400,
+                showlegend=True
+            )
+            
+            st.plotly_chart(fig_cost, use_container_width=True)
         
     except Exception as e:
         st.error(f"Feil ved generering av økonomisk analyse: {str(e)}")
