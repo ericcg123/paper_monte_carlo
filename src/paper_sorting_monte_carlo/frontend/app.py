@@ -1188,8 +1188,26 @@ def render_economic_statement(df: pd.DataFrame):
         # Få hente EUR/NOK kurs
         exchange_rate = df.get('eur_nok_exchange_rate', pd.Series([11.5] * len(df))).mean()
         
-        # Materialekostnader (upstream waste paper)
-        material_cost_mean = df['total_upstream_cost'].mean() if 'total_upstream_cost' in df.columns else 0
+        # Materialekostnader (upstream waste paper) - beregn fra leverandører
+        # Finn alle leverandør-kostnadskolonner
+        supplier_cost_cols = [col for col in df.columns if '_cost' in col and 'total_upstream_cost' not in col 
+                             and col not in ['energy_cost_annual', 'service_maintenance_cost_annual', 
+                                            'fuel_cost_annual', 'baling_wire_cost_annual', 
+                                            'insurance_cost_annual', 'administrative_cost_annual']]
+        
+        if supplier_cost_cols:
+            # Sum opp alle leverandørkostnader
+            material_cost_mean = sum([df[col].mean() for col in supplier_cost_cols])
+        elif 'total_upstream_cost' in df.columns:
+            material_cost_mean = df['total_upstream_cost'].mean()
+        else:
+            # Fallback: Beregn fra leverandørvolumer og -priser
+            supplier_vol_cols = [col for col in df.columns if col.endswith('_volume')]
+            material_cost_mean = 0
+            for vol_col in supplier_vol_cols:
+                price_col = vol_col.replace('_volume', '_price')
+                if price_col in df.columns:
+                    material_cost_mean += (df[vol_col] * df[price_col]).mean()
         
         # Fixed costs
         energy_cost = df.get('energy_cost_annual', pd.Series([0] * len(df))).mean()
@@ -1295,8 +1313,8 @@ def render_economic_statement(df: pd.DataFrame):
             rows=2, cols=2,
             subplot_titles=("Inntektsfordeling", "Kostnadsfordeling",
                            "Månedlig Inntekt vs Kostnader", "EBITDA-fordeling"),
-            specs=[[{"type": "pie"}, {"type": "pie"}],
-                   [{"type": "scatter"}, {"type": "histogram"}]],
+            specs=[[{"type": "domain"}, {"type": "domain"}],
+                   [{"type": "xy"}, {"type": "xy"}]],
             vertical_spacing=0.15
         )
         
