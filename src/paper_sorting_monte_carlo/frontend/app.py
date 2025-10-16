@@ -1188,26 +1188,16 @@ def render_economic_statement(df: pd.DataFrame):
         # Få hente EUR/NOK kurs
         exchange_rate = df.get('eur_nok_exchange_rate', pd.Series([11.5] * len(df))).mean()
         
-        # Materialekostnader (upstream waste paper) - beregn fra leverandører
-        # Finn alle leverandør-kostnadskolonner
-        supplier_cost_cols = [col for col in df.columns if '_cost' in col and 'total_upstream_cost' not in col 
-                             and col not in ['energy_cost_annual', 'service_maintenance_cost_annual', 
-                                            'fuel_cost_annual', 'baling_wire_cost_annual', 
-                                            'insurance_cost_annual', 'administrative_cost_annual']]
-        
-        if supplier_cost_cols:
-            # Sum opp alle leverandørkostnader
-            material_cost_mean = sum([df[col].mean() for col in supplier_cost_cols])
-        elif 'total_upstream_cost' in df.columns:
-            material_cost_mean = df['total_upstream_cost'].mean()
-        else:
-            # Fallback: Beregn fra leverandørvolumer og -priser
-            supplier_vol_cols = [col for col in df.columns if col.endswith('_volume')]
-            material_cost_mean = 0
-            for vol_col in supplier_vol_cols:
-                price_col = vol_col.replace('_volume', '_price')
-                if price_col in df.columns:
-                    material_cost_mean += (df[vol_col] * df[price_col]).mean()
+        # Materialekostnader (upstream waste paper) - beregn fra leverandørvolumer
+        # Dette er volumkjøp, ikke variable costs
+        supplier_vol_cols = [col for col in df.columns if col.endswith('_volume') and 'upstream_volume' not in col]
+        material_cost_mean = 0
+        for vol_col in supplier_vol_cols:
+            price_col = vol_col.replace('_volume', '_price')
+            if price_col in df.columns:
+                # Årlig kostnad = årlig volum × pris
+                annual_cost = (df[vol_col] * df[price_col]).mean()
+                material_cost_mean += annual_cost
         
         # Fixed costs
         energy_cost = df.get('energy_cost_annual', pd.Series([0] * len(df))).mean()
@@ -1286,21 +1276,27 @@ def render_economic_statement(df: pd.DataFrame):
             st.write(f"  Balletråd: {wire_cost:>20,.0f} NOK")
             st.write(f"  Forsikring: {insurance_cost:>20,.0f} NOK")
             st.write(f"  Administrasjon: {admin_cost:>20,.0f} NOK")
-            st.markdown(f"**Sum Kostnader: {abs(annual_opex_mean):>20,.0f} NOK**")
+            
+            # Beregn sum fra listede poster
+            total_costs = (material_cost_mean + labor_cost + energy_cost + service_cost + 
+                          fuel_cost + wire_cost + insurance_cost + admin_cost)
+            st.markdown(f"**Sum Kostnader: {total_costs:>20,.0f} NOK**")
             
             st.markdown("---")
-            st.markdown(f"### **EBITDA: {annual_ebitda_mean:>20,.0f} NOK**")
+            
+            # Beregn EBITDA fra inntekter - kostnader
+            ebitda_calculated = annual_revenue_mean - total_costs
+            st.markdown(f"### **EBITDA: {ebitda_calculated:>20,.0f} NOK**")
             
             # Margin
-            margin = (annual_ebitda_mean / annual_revenue_mean * 100) if annual_revenue_mean != 0 else 0
+            margin = (ebitda_calculated / annual_revenue_mean * 100) if annual_revenue_mean != 0 else 0
             st.write(f"**EBITDA-margin: {margin:.1f}%**")
         
         with col2:
             # Key metrics cards
             st.metric("Årlig Inntekt", f"{annual_revenue_mean:,.0f} NOK",
                      delta=f"± {annual_revenue_std:,.0f} NOK")
-            st.metric("Årlig OPEX", f"{annual_opex_mean:,.0f} NOK",
-                     delta=f"± {annual_opex_std:,.0f} NOK")
+            st.metric("Årlige Kostnader", f"{total_costs:,.0f} NOK")
             st.metric("EBITDA-margin", f"{margin:.1f}%")
         
         st.divider()
