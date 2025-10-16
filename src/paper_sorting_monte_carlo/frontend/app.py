@@ -844,11 +844,39 @@ def render_results_tab():
         render_download_section(df)
 
 
+def calculate_payback_time(monthly_cashflows: list) -> float:
+    """
+    Beregn tilbakebetalingstid fra månedlige kontantstrømmer.
+    
+    Args:
+        monthly_cashflows: Liste over månedlige kontantstrømmer (inkl. negativ capex i periode 0)
+        
+    Returns:
+        Antall måneder til tilbakebetaling, eller NaN hvis aldri tilbakebetalt
+    """
+    if not monthly_cashflows:
+        return np.nan
+    
+    cumulative = np.cumsum(monthly_cashflows)
+    
+    # Finn første periode hvor kumulativ cashflow blir positiv
+    positive_periods = np.where(cumulative > 0)[0]
+    
+    if len(positive_periods) == 0:
+        return np.nan  # Aldri tilbakebetalt
+    
+    return float(positive_periods[0])
+
+
 def render_key_metrics(df: pd.DataFrame):
     """Render nøkkeltall-kort."""
-    st.subheader("Nøkkeltall")
+    # Sjekk om dette er en cached/tidligere kjøring
+    is_cached = st.session_state.current_params != st.session_state.last_run_params
+    cache_indicator = " (siste kjøring)" if is_cached else ""
     
-    col1, col2, col3 = st.columns(3)
+    st.subheader(f"Nøkkeltall{cache_indicator}")
+    
+    col1, col2, col3, col4 = st.columns(4)
     
     with col1:
         mean_npv = df['npv'].mean()
@@ -870,6 +898,36 @@ def render_key_metrics(df: pd.DataFrame):
             "Median NPV",
             f"{format_number(median_npv)} NOK"
         )
+    
+    with col4:
+        # Beregn payback time for alle iterasjoner
+        if 'monthly_cashflows' in df.columns:
+            payback_times = df['monthly_cashflows'].apply(calculate_payback_time)
+            
+            # Fjern NaN (iterasjoner som aldri tilbakebetaler)
+            valid_payback = payback_times.dropna()
+            
+            if len(valid_payback) > 0:
+                median_payback = valid_payback.median()
+                pct_with_payback = (len(valid_payback) / len(payback_times)) * 100
+                
+                st.metric(
+                    "Median Tilbakebetalingstid",
+                    f"{median_payback:.1f} mnd",
+                    delta=f"{pct_with_payback:.0f}% betaler tilbake"
+                )
+            else:
+                st.metric(
+                    "Median Tilbakebetalingstid",
+                    "Ingen",
+                    delta="0% betaler tilbake"
+                )
+        else:
+            st.metric(
+                "Median Tilbakebetalingstid",
+                "N/A",
+                delta="Data ikke tilgjengelig"
+            )
 
 
 def render_financial_metrics(df: pd.DataFrame):
@@ -997,6 +1055,103 @@ def render_financial_metrics(df: pd.DataFrame):
             ]
         })
         st.dataframe(prob_df, hide_index=True)
+    
+    # Payback Time Analysis
+    st.divider()
+    st.write("### 📅 Tilbakebetalingstid")
+    
+    if 'monthly_cashflows' in df.columns:
+        payback_times = df['monthly_cashflows'].apply(calculate_payback_time)
+        valid_payback = payback_times.dropna()
+        
+        if len(valid_payback) > 0:
+            # Konverter til år for bedre lesbarhet
+            payback_years = valid_payback / 12
+            
+            fig_payback = go.Figure()
+            
+            fig_payback.add_trace(go.Histogram(
+                x=payback_years,
+                nbinsx=30,
+                marker_color=COLORS['accent'],
+                opacity=0.7,
+                hovertemplate="Tilbakebetalingstid: %{x:.1f} år<br>Frekvens: %{y}<extra></extra>"
+            ))
+            
+            # Legg til median-linje
+            median_years = payback_years.median()
+            fig_payback.add_vline(
+                x=median_years,
+                line_dash="dash",
+                line_color=COLORS['success'],
+                annotation_text=f"Median: {median_years:.1f} år"
+            )
+            
+            fig_payback.update_layout(
+                title="Fordeling av Tilbakebetalingstid",
+                xaxis_title="Tilbakebetalingstid (år)",
+                yaxis_title="Frekvens",
+                height=400,
+                showlegend=False
+            )
+            
+            st.plotly_chart(fig_payback, use_container_width=True)
+            
+            # Payback statistikk
+            col1, col2, col3 = st.columns(3)
+            
+            with col1:
+                pct_payback = (len(valid_payback) / len(payback_times)) * 100
+                st.metric(
+                    "Iterasjoner med Tilbakebetaling",
+                    f"{pct_payback:.1f}%",
+                    delta=f"{len(valid_payback):,} av {len(payback_times):,}"
+                )
+            
+            with col2:
+                st.metric(
+                    "Median Tilbakebetalingstid",
+                    f"{median_years:.1f} år",
+                    delta=f"{valid_payback.median():.0f} måneder"
+                )
+            
+            with col3:
+                mean_years = payback_years.mean()
+                st.metric(
+                    "Gjennomsnittlig Tilbakebetalingstid",
+                    f"{mean_years:.1f} år",
+                    delta=f"Std: {payback_years.std():.1f} år"
+                )
+            
+            # Detailed statistics table
+            st.write("**Detaljert Statistikk**")
+            payback_stats_df = pd.DataFrame({
+                "Metrikk": ["Gjennomsnitt", "Median", "Std. avvik", "Min", "Max", "P25", "P75"],
+                "År": [
+                    f"{payback_years.mean():.2f}",
+                    f"{payback_years.median():.2f}",
+                    f"{payback_years.std():.2f}",
+                    f"{payback_years.min():.2f}",
+                    f"{payback_years.max():.2f}",
+                    f"{payback_years.quantile(0.25):.2f}",
+                    f"{payback_years.quantile(0.75):.2f}"
+                ],
+                "Måneder": [
+                    f"{valid_payback.mean():.0f}",
+                    f"{valid_payback.median():.0f}",
+                    f"{valid_payback.std():.0f}",
+                    f"{valid_payback.min():.0f}",
+                    f"{valid_payback.max():.0f}",
+                    f"{valid_payback.quantile(0.25):.0f}",
+                    f"{valid_payback.quantile(0.75):.0f}"
+                ]
+            })
+            st.dataframe(payback_stats_df, hide_index=True, use_container_width=True)
+        else:
+            st.warning("⚠️ Ingen iterasjoner har positiv tilbakebetaling innenfor simuleringsperioden.")
+            st.info("Dette betyr at prosjektet ikke genererer nok positive kontantstrømmer til å dekke initial investering.")
+    else:
+        st.info("Kontantstrøm-data ikke tilgjengelig for tilbakebetalingsanalyse.")
 
 
 def render_cashflow_analysis(df: pd.DataFrame):
