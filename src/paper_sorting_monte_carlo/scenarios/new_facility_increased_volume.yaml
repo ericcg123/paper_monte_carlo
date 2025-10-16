@@ -7,7 +7,7 @@ variables:
   # =============================================================================
   discount_rate:
     kind: deterministic
-    value: 0.08  # Annual discount rate
+    value: 0.09  # Annual discount rate
     
   capex:
     kind: stochastic
@@ -55,27 +55,27 @@ variables:
   service_maintenance_cost_annual:
     kind: stochastic
     distribution: normal
-    params: {loc: 800000, scale: 60000}  # NOK per year (equipment service, repairs)
+    params: {loc: 2200000, scale: 100000}  # NOK per year (higher due to increased volume and wear on equipment)
 
   fuel_cost_annual:
     kind: stochastic
     distribution: normal
-    params: {loc: 250000, scale: 25000}  # NOK per year (diesel for all vehicles/equipment)
+    params: {loc: 350000, scale: 25000}  # NOK per year (diesel for all vehicles/equipment)
 
   baling_wire_cost_annual:
     kind: stochastic
     distribution: normal
-    params: {loc: 600000, scale: 50000}  # NOK per year (wire/string for baling operations)
+    params: {loc: 1200000, scale: 100000}  # NOK per year (~2x due to ~2x volume increase)
 
   insurance_cost_annual:
     kind: stochastic
     distribution: normal
-    params: {loc: 500000, scale: 40000}  # NOK per year (facility and equipment insurance)
+    params: {loc: 1800000, scale: 80000}  # NOK per year (same as same volume scenario, based on facility value)
 
   administrative_cost_annual:
     kind: stochastic
     distribution: normal
-    params: {loc: 295000, scale: 22000}  # NOK per year (office overhead, management, accounting, IT)
+    params: {loc: 1000000, scale: 22000}  # NOK per year (office overhead, management, accounting, IT)
 
   # =============================================================================
   # LABOR COSTS - SHIFT-BASED STRUCTURE
@@ -98,7 +98,7 @@ variables:
     
   saturday_shift_workers:
     kind: deterministic
-    value: 2  # Reduced crew for overflow processing
+    value: 0  # Reduced crew for overflow processing
     
   saturday_work_frequency_when_overflow:
     kind: stochastic
@@ -334,7 +334,7 @@ variables:
       
   effective_sorting_efficiency:
     kind: deterministic
-    value: 0.75  # 6 effective sorting hours per 8-hour shift (material handling time)
+    value: 0.9
 
   unforeseen_downtime_percentage:
     kind: stochastic

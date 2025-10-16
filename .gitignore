@@ -144,5 +144,8 @@ Thumbs.db
 temp/
 tmp/
 
+# Streamlit secrets (contains authentication credentials)
+src/paper_sorting_monte_carlo/frontend/.streamlit/secrets.toml
+
 # Old project structure (to be removed)
 # (notebooks/ line removed - notebooks are now part of project structure)

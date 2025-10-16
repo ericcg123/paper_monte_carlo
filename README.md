@@ -110,12 +110,24 @@ Monte Carlo simulation framework for paper sorting facility investment analysis.
 - Hierarchical cash flow modeling
 - YAML-based scenario configuration
 - Comprehensive analysis and visualization
+- **NEW:** Web-based frontend for stakeholders (Streamlit)
 
 **Quick Start:**
+
+*For developers (Python/Jupyter):*
 ```bash
 cd src/paper_sorting_monte_carlo/
 # Follow project-specific README
 ```
+
+*For stakeholders (Web interface):*
+```powershell
+cd src/paper_sorting_monte_carlo/frontend
+.\start_app.ps1
+# Opens web browser with interactive interface
+```
+
+See `src/paper_sorting_monte_carlo/frontend/README.md` for complete frontend documentation.
 
 ## 🛠️ Development Guidelines
 
