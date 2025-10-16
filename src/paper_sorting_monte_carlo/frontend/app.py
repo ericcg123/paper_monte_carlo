@@ -808,7 +808,7 @@ def render_results_tab():
         "Leverandører",
         "Produksjon & Inntekt",
         "Kapasitetsutnyttelse",
-        "Lagerstatus",
+        # "Lagerstatus",  # KOMMER SENERE
         "Input-variabler",
         "Last ned"
     ])
@@ -834,13 +834,13 @@ def render_results_tab():
     with tabs[6]:
         render_capacity_analysis(df)
     
-    with tabs[7]:
-        render_storage_analysis(df)
+    # with tabs[7]:  # LAGER - KOMMER SENERE
+    #     render_storage_analysis(df)
     
-    with tabs[8]:
+    with tabs[7]:  # Flyttet fra tabs[8]
         render_input_variables(df, st.session_state.get('loaded_scenario'))
     
-    with tabs[9]:
+    with tabs[8]:  # Flyttet fra tabs[9]
         render_download_section(df)
 
 
@@ -1209,26 +1209,37 @@ def render_economic_statement(df: pd.DataFrame):
         total_workers = shift_1_workers + shift_2_workers + shift_3_workers
         labor_cost = total_workers * annual_wage * (1 + social_cost_rate)
         
-        # Inntekter per fraksjon
-        deink_volume = df.get('deink_volume_tonnes_annual', pd.Series([0] * len(df))).mean()
+        # Beregn inntekter per fraksjon fra revenue matrix
+        # Disse må beregnes fra faktiske monthly data siden det er det vi har
+        # For nå, bruk total_revenue som proxy for å beregne breakdown
+        
+        # Prøv å få fraksjonsverdier fra df hvis tilgjengelig
         deink_price_eur = df.get('deink_price', pd.Series([0] * len(df))).mean()
-        deink_price_nok = deink_price_eur * exchange_rate
-        deink_revenue = deink_volume * deink_price_nok
-        
-        occ_volume = df.get('occ_volume_tonnes_annual', pd.Series([0] * len(df))).mean()
         occ_price_eur = df.get('occ_price', pd.Series([0] * len(df))).mean()
-        occ_price_nok = occ_price_eur * exchange_rate
-        occ_revenue = occ_volume * occ_price_nok
-        
-        carton_volume = df.get('beverage_carton_volume_tonnes_annual', pd.Series([0] * len(df))).mean()
         carton_price = df.get('beverage_carton_price', pd.Series([0] * len(df))).mean()
-        carton_revenue = carton_volume * carton_price
-        
-        # Mix revenue (hvis tilgjengelig)
-        mix_volume = df.get('mix_volume_tonnes_annual', pd.Series([0] * len(df))).mean()
         mix_price_eur = df.get('mix_price', pd.Series([0] * len(df))).mean() if 'mix_price' in df.columns else 0
+        
+        # Konverter til NOK
+        deink_price_nok = deink_price_eur * exchange_rate
+        occ_price_nok = occ_price_eur * exchange_rate
         mix_price_nok = mix_price_eur * exchange_rate
-        mix_revenue = mix_volume * mix_price_nok
+        
+        # Beregn volumestimat fra yields og upstream volume
+        upstream_vol = df.get('upstream_volume', pd.Series([0] * len(df))).mean()
+        deink_yield = df.get('deink_yield', pd.Series([0.7] * len(df))).mean()
+        occ_yield = df.get('occ_yield', pd.Series([0.15] * len(df))).mean()
+        carton_yield = df.get('beverage_carton_yield', pd.Series([0.03] * len(df))).mean()
+        
+        deink_volume = upstream_vol * deink_yield
+        occ_volume = upstream_vol * occ_yield
+        carton_volume = upstream_vol * carton_yield
+        mix_volume = upstream_vol * (1 - deink_yield - occ_yield - carton_yield)
+        
+        # Beregn inntekter
+        deink_revenue = deink_volume * deink_price_nok
+        occ_revenue = occ_volume * occ_price_nok
+        carton_revenue = carton_volume * carton_price
+        mix_revenue = mix_volume * mix_price_nok if mix_price_nok > 0 else 0
         
         # === REGNSKAPSOPPSTILLING ===
         st.write("### 📊 Resultatregnskap (Gjennomsnitt per år)")
@@ -1249,15 +1260,15 @@ def render_economic_statement(df: pd.DataFrame):
             
             # Cost section
             st.markdown("**KOSTNADER**")
-            st.write(f"  Materialekostnader: {-material_cost_mean:>20,.0f} NOK")
-            st.write(f"  Lønnskostnader: {-labor_cost:>20,.0f} NOK")
-            st.write(f"  Energikostnader: {-energy_cost:>20,.0f} NOK")
-            st.write(f"  Service og vedlikehold: {-service_cost:>20,.0f} NOK")
-            st.write(f"  Drivstoff: {-fuel_cost:>20,.0f} NOK")
-            st.write(f"  Balletråd: {-wire_cost:>20,.0f} NOK")
-            st.write(f"  Forsikring: {-insurance_cost:>20,.0f} NOK")
-            st.write(f"  Administrasjon: {-admin_cost:>20,.0f} NOK")
-            st.markdown(f"**Sum Kostnader: {annual_opex_mean:>20,.0f} NOK**")
+            st.write(f"  Materialekostnader: {material_cost_mean:>20,.0f} NOK")
+            st.write(f"  Lønnskostnader: {labor_cost:>20,.0f} NOK")
+            st.write(f"  Energikostnader: {energy_cost:>20,.0f} NOK")
+            st.write(f"  Service og vedlikehold: {service_cost:>20,.0f} NOK")
+            st.write(f"  Drivstoff: {fuel_cost:>20,.0f} NOK")
+            st.write(f"  Balletråd: {wire_cost:>20,.0f} NOK")
+            st.write(f"  Forsikring: {insurance_cost:>20,.0f} NOK")
+            st.write(f"  Administrasjon: {admin_cost:>20,.0f} NOK")
+            st.markdown(f"**Sum Kostnader: {abs(annual_opex_mean):>20,.0f} NOK**")
             
             st.markdown("---")
             st.markdown(f"### **EBITDA: {annual_ebitda_mean:>20,.0f} NOK**")
@@ -1338,9 +1349,6 @@ def render_economic_statement(df: pd.DataFrame):
             hovertemplate="Måned %{x}<br>Kostnader: %{y:,.0f} NOK<extra></extra>"
         ), row=2, col=1)
         
-        fig.update_xaxes(title_text="Måned", row=2, col=1)
-        fig.update_yaxes(title_text="NOK", row=2, col=1)
-        
         # 4. EBITDA distribution
         annual_ebitda_per_iter = (revenue_matrix.sum(axis=1) + opex_matrix.sum(axis=1))
         
@@ -1359,6 +1367,9 @@ def render_economic_statement(df: pd.DataFrame):
                      annotation_text=f"μ={annual_ebitda_per_iter.mean():,.0f} NOK",
                      row=2, col=2)
         
+        # Oppdater bare row 2 akser (row 1 er pie charts som ikke har akser)
+        fig.update_xaxes(title_text="Måned", row=2, col=1)
+        fig.update_yaxes(title_text="NOK", row=2, col=1)
         fig.update_xaxes(title_text="EBITDA (NOK/år)", row=2, col=2)
         fig.update_yaxes(title_text="Frekvens", row=2, col=2)
         
