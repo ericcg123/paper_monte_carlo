@@ -35,7 +35,7 @@ A focused notebook for generating publication-quality plots in Norwegian for rep
 6. Revenue and Operating Expenses Over Time
 
 **Output:**
-Figures are automatically saved to the `report_figures/` directory in SVG format.
+Figures are automatically saved to `~/Downloads/paper_sorting_figures/` in SVG format (outside the repository).
 
 ## Setup
 
@@ -55,9 +55,9 @@ jupyter notebook interactive_plotly_analysis.ipynb
 
 ### For Report Figures:
 1. Open `report_plots_norwegian.ipynb`
-2. Configure the scenario in the configuration cell
+2. Configure the scenario in the configuration cell (optional: customize `OUTPUT_DIR` path)
 3. Run all cells
-4. Find exported SVG files in `report_figures/` directory
+4. Find exported SVG files in your Downloads folder: `~/Downloads/paper_sorting_figures/`
 
 ### Changing Scenarios:
 Edit the `SCENARIO_NAME` variable in the configuration cell:
