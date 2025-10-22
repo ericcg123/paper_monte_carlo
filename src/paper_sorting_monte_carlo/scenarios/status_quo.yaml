@@ -55,27 +55,27 @@ variables:
   service_maintenance_cost_annual:
     kind: stochastic
     distribution: normal
-    params: {loc: 2000000, scale: 60000}  # NOK per year (equipment service, repairs)
+    params: {loc: 2000000, scale: 500000}  # NOK per year (equipment service, repairs)
 
   fuel_cost_annual:
     kind: stochastic
     distribution: normal
-    params: {loc: 350000, scale: 25000}  # NOK per year (diesel for all vehicles/equipment)
+    params: {loc: 350000, scale: 40000}  # NOK per year (diesel for all vehicles/equipment)
 
   baling_wire_cost_annual:
     kind: stochastic
     distribution: normal
-    params: {loc: 600000, scale: 50000}  # NOK per year (wire/string for baling operations)
+    params: {loc: 600000, scale: 20000}  # NOK per year (wire/string for baling operations)
 
   insurance_cost_annual:
     kind: stochastic
     distribution: normal
-    params: {loc: 1000000, scale: 40000}  # NOK per year (facility and equipment insurance)
+    params: {loc: 1000000, scale: 10000}  # NOK per year (facility and equipment insurance)
 
   administrative_cost_annual:
     kind: stochastic
     distribution: normal
-    params: {loc: 1000000, scale: 25000}  # NOK per year (office overhead, management, accounting, IT)
+    params: {loc: 1000000, scale: 100000}  # NOK per year (office overhead, management, accounting, IT)
 
   # =============================================================================
   # LABOR COSTS - SHIFT-BASED STRUCTURE
@@ -329,7 +329,7 @@ variables:
   unforeseen_downtime_percentage:
     kind: stochastic
     distribution: triangular
-    params: {low: 0.04, mode: 0.15, high: 0.25}  # percentage
+    params: {low: 0.10, mode: 0.15, high: 0.30}  # percentage
 
   # =============================================================================
   # TERMINAL VALUE PARAMETERS

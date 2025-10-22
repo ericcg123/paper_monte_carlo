@@ -55,12 +55,12 @@ variables:
   service_maintenance_cost_annual:
     kind: stochastic
     distribution: normal
-    params: {loc: 2200000, scale: 100000}  # NOK per year (higher due to increased volume and wear on equipment)
+    params: {loc: 1500000, scale: 100000}  # NOK per year (higher due to increased volume and wear on equipment)
 
   fuel_cost_annual:
     kind: stochastic
     distribution: normal
-    params: {loc: 350000, scale: 25000}  # NOK per year (diesel for all vehicles/equipment)
+    params: {loc: 450000, scale: 25000}  # NOK per year (diesel for all vehicles/equipment)
 
   baling_wire_cost_annual:
     kind: stochastic
@@ -86,7 +86,7 @@ variables:
     
   shift_2_workers:
     kind: deterministic
-    value: 0  # Evening shift (not operating in base case)
+    value: 2  # Evening shift (not operating in base case)
     
   shift_3_workers:
     kind: deterministic
@@ -94,7 +94,7 @@ variables:
     
   enable_saturday_overflow_work:
     kind: deterministic
-    value: 1  # 1 = enabled, 0 = disabled
+    value: 0  # 1 = enabled, 0 = disabled
     
   saturday_shift_workers:
     kind: deterministic
@@ -165,7 +165,7 @@ variables:
   ivar_volume:
     kind: stochastic
     distribution: normal
-    params: {loc: 16000, scale: 800}  # tonnes/year
+    params: {loc: 12000, scale: 800}  # tonnes/year
   
   ivar_price:
     kind: deterministic

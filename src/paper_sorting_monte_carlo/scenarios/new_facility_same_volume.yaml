@@ -1,4 +1,4 @@
-name: New Facility - Same Volume
+name: Nytt Anlegg - Samme Volum
 years: 10  # Number of years for detailed monthly modeling
 cashflow_model: free_cashflow
 variables:
@@ -55,7 +55,7 @@ variables:
   service_maintenance_cost_annual:
     kind: stochastic
     distribution: normal
-    params: {loc: 1500000, scale: 80000}  # NOK per year (lower than status quo due to new equipment, but higher than baling-only due to sorters)
+    params: {loc: 1000000, scale: 80000}  # NOK per year (lower than status quo due to new equipment, but higher than baling-only due to sorters)
 
   fuel_cost_annual:
     kind: stochastic
@@ -94,7 +94,7 @@ variables:
     
   enable_saturday_overflow_work:
     kind: deterministic
-    value: 1  # 1 = enabled, 0 = disabled
+    value: 0  # 1 = enabled, 0 = disabled
     
   saturday_shift_workers:
     kind: deterministic
