@@ -25,6 +25,7 @@ dependencies = [
     "plotly>=6.3.0",
     "tqdm>=4.67.1",
     "streamlit>=1.28.0",
+    "kaleido", # Required for Plotly image export (SVG, PNG, etc.)
 ]
 
 [project.optional-dependencies]

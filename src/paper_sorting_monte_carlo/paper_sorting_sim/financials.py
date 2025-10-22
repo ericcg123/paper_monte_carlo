@@ -28,14 +28,39 @@ def irr(cashflows: list[float]) -> float:
         mathematically extreme. This function caps at reasonable bounds for
         practical analysis while preserving mathematical accuracy.
     """
-    from scipy.optimize import fsolve
+    from scipy.optimize import newton
     
     def npv_at_rate(rate):
         return npv(rate, cashflows)
     
+    def npv_derivative(rate):
+        """Derivative of NPV with respect to discount rate."""
+        years = np.arange(len(cashflows))
+        return float(-np.sum(years * cashflows / (1 + rate) ** (years + 1)))
+    
     try:
-        # Calculate the mathematically correct IRR
-        result = float(fsolve(npv_at_rate, 0.1)[0])
+        # Use Newton's method with derivative for more robust convergence
+        # Try multiple starting points to avoid local minima
+        best_result = None
+        best_npv = float('inf')
+        
+        # Try different initial guesses
+        for initial_guess in [0.01, 0.05, 0.1, 0.2, -0.5]:
+            try:
+                result = float(newton(npv_at_rate, initial_guess, fprime=npv_derivative, maxiter=100, tol=1e-6))
+                
+                # Verify this is actually a root (NPV close to zero)
+                npv_check = abs(npv_at_rate(result))
+                if npv_check < best_npv:
+                    best_result = result
+                    best_npv = npv_check
+            except:
+                continue
+        
+        if best_result is None or best_npv > 1.0:  # NPV should be very close to 0
+            return float('nan')
+        
+        result = best_result
         
         # For practical analysis, cap at reasonable bounds
         # 100% monthly = 4,000% annual (extremely high but displayable)

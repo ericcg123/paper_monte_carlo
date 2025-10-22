@@ -1,0 +1,364 @@
+name: New Facility - Increased Volume - 70MNOK CAPEX
+years: 10  # Number of years for detailed monthly modeling
+cashflow_model: free_cashflow
+variables:
+  # =============================================================================
+  # FINANCIAL PARAMETERS
+  # =============================================================================
+  discount_rate:
+    kind: deterministic
+    value: 0.09  # Annual discount rate
+    
+  capex:
+    kind: stochastic
+    distribution: normal
+    params: {loc: 70000000, scale: 1000000}  # NOK
+    
+  volume_growth_rate:
+    kind: stochastic
+    distribution: uniform
+    params: {low: 0.00, high: 0.00}  # Annual volume growth rate
+
+  # =============================================================================
+  # FIXED OPERATIONAL EXPENSES - ITEMIZED
+  # =============================================================================
+  energy_cost_annual:
+    kind: stochastic
+    composite: true
+    formula: "cycle * season_index"
+    components:
+      cycle:
+        kind: stochastic
+        distribution: lognormal
+        temporal: yearly
+        params:
+          mu: 13.6976   # ln(800k * 1.112) - annual baseline with price variation
+          sigma: 0.0625  # Conservative volatility (excludes 2022 crisis)
+      season_index:
+        kind: stochastic
+        distribution: beta_pert
+        temporal: true
+        schedule:
+          0: {low: 0.836, mode: 1.307, high: 1.776}  # Jan (10.89% * 12 = 1.307)
+          1: {low: 0.942, mode: 1.105, high: 1.268}  # Feb (9.21% * 12 = 1.105)
+          2: {low: 0.756, mode: 1.112, high: 1.470}  # Mar (9.27% * 12 = 1.112)
+          3: {low: 0.640, mode: 1.015, high: 1.391}  # Apr (8.46% * 12 = 1.015)
+          4: {low: 0.686, mode: 0.853, high: 1.020}  # May (7.11% * 12 = 0.853)
+          5: {low: 0.702, mode: 0.830, high: 0.960}  # Jun (6.92% * 12 = 0.830)
+          6: {low: 0.595, mode: 0.686, high: 0.778}  # Jul (5.72% * 12 = 0.686)
+          7: {low: 0.437, mode: 0.654, high: 0.871}  # Aug (5.45% * 12 = 0.654)
+          8: {low: 0.262, mode: 0.716, high: 1.171}  # Sep (5.97% * 12 = 0.716)
+          9: {low: 0.653, mode: 0.940, high: 1.226}  # Oct (7.83% * 12 = 0.940)
+          10: {low: 1.170, mode: 1.220, high: 1.271}  # Nov (10.17% * 12 = 1.220)
+          11: {low: 0.889, mode: 1.559, high: 2.230}  # Dec (12.99% * 12 = 1.559)
+    
+  service_maintenance_cost_annual:
+    kind: stochastic
+    distribution: normal
+    params: {loc: 1500000, scale: 100000}  # NOK per year (higher due to increased volume and wear on equipment)
+
+  fuel_cost_annual:
+    kind: stochastic
+    distribution: normal
+    params: {loc: 450000, scale: 25000}  # NOK per year (diesel for all vehicles/equipment)
+
+  baling_wire_cost_annual:
+    kind: stochastic
+    distribution: normal
+    params: {loc: 1200000, scale: 100000}  # NOK per year (~2x due to ~2x volume increase)
+
+  insurance_cost_annual:
+    kind: stochastic
+    distribution: normal
+    params: {loc: 1800000, scale: 80000}  # NOK per year (same as same volume scenario, based on facility value)
+
+  administrative_cost_annual:
+    kind: stochastic
+    distribution: normal
+    params: {loc: 1000000, scale: 22000}  # NOK per year (office overhead, management, accounting, IT)
+
+  # =============================================================================
+  # LABOR COSTS - SHIFT-BASED STRUCTURE
+  # =============================================================================
+  shift_1_workers:
+    kind: deterministic
+    value: 3  # Main shift with deliveries and production
+    
+  shift_2_workers:
+    kind: deterministic
+    value: 2  # Evening shift (not operating in base case)
+    
+  shift_3_workers:
+    kind: deterministic
+    value: 0  # Night shift (not operating in base case)
+    
+  enable_saturday_overflow_work:
+    kind: deterministic
+    value: 0  # 1 = enabled, 0 = disabled
+    
+  saturday_shift_workers:
+    kind: deterministic
+    value: 0  # Reduced crew for overflow processing
+    
+  saturday_work_frequency_when_overflow:
+    kind: stochastic
+    distribution: triangular
+    params: {low: 1, mode: 2, high: 4}  # Saturdays per month when overflow occurs
+    
+  annual_wage_per_worker:
+    kind: stochastic
+    distribution: normal
+    params: {loc: 550000, scale: 20000}  # NOK per worker per year (base pay)
+    
+  social_cost_rate:
+    kind: deterministic
+    value: 0.35  # 35% of base pay (social costs, benefits, etc.)
+    
+  saturday_overtime_premium_rate:
+    kind: deterministic
+    value: 1.0  # 100% premium (double pay) for Saturday work
+
+  # =============================================================================
+  # UPSTREAM SUPPLIERS - VOLUMES AND PRICING
+  # =============================================================================
+  # Supplier 1: Bir Ressurs (dynamic pricing based on market conditions)
+  bir_ressurs_volume:
+    kind: stochastic
+    distribution: normal
+    params: {loc: 11000, scale: 550}  # tonnes/year
+  
+  bir_ressurs_price:
+    kind: deterministic
+    value: -1  # Calculated as mix_price * eur_nok_exchange_rate - 350
+
+  # Supplier 2: Øyvar (same pricing as Bir Ressurs)
+  oyvar_volume:
+    kind: stochastic
+    distribution: normal
+    params: {loc: 1050, scale: 52.5}  # tonnes/year
+  
+  oyvar_price:
+    kind: deterministic
+    value: -1  # Calculated as mix_price * eur_nok_exchange_rate - 350
+
+  # Supplier 3: Bir Bedrift (fixed pricing)
+  bir_bedrift_volume:
+    kind: stochastic
+    distribution: normal
+    params: {loc: 1100, scale: 55}  # tonnes/year
+  
+  bir_bedrift_price:
+    kind: deterministic
+    value: 200  # NOK/tonne
+
+  # Supplier 4: Bir Voss Hardanger (fixed pricing)
+  bir_voss_hardanger_volume:
+    kind: stochastic
+    distribution: normal
+    params: {loc: 600, scale: 30}  # tonnes/year
+  
+  bir_voss_hardanger_price:
+    kind: deterministic
+    value: 200  # NOK/tonne
+
+  # Supplier 5: IVAR (dynamic pricing based on market conditions)
+  ivar_volume:
+    kind: stochastic
+    distribution: normal
+    params: {loc: 12000, scale: 800}  # tonnes/year
+  
+  ivar_price:
+    kind: deterministic
+    value: -1  # Calculated as mix_price * eur_nok_exchange_rate - 350
+
+  # =============================================================================
+  # SUPPLIER PRICING PARAMETERS
+  # =============================================================================
+  baling_cost_for_pricing:
+    kind: deterministic
+    value: 440  # NOK/tonne - Used ONLY in supplier price negotiations (not an actual P&L cost)
+    # Note: This is the processing deduction that suppliers apply to market prices
+    # Actual processing costs are covered by fixed opex (energy, labor, wire, fuel, etc.)
+
+  # =============================================================================
+  # PROCESSING YIELDS
+  # =============================================================================
+  deink_yield:
+    kind: stochastic
+    distribution: normal
+    params: {loc: 0.43, scale: 0.02}  # percentage
+
+  occ_yield:
+    kind: stochastic
+    distribution: normal
+    params: {loc: 0.11, scale: 0.02}  # percentage
+
+  beverage_carton_yield:
+    kind: stochastic
+    distribution: normal
+    params: {loc: 0.03, scale: 0.01}  # percentage
+
+  # Mix yield is calculated as residual: 1 - (deink + occ + beverage_carton)
+
+  # =============================================================================
+  # DOWNSTREAM PRICING - TWO-LEVEL STOCHASTIC MODEL
+  # =============================================================================
+  # Two-level model: yearly cycle * monthly seasonal index
+  
+  deink_price:
+    kind: stochastic
+    composite: true
+    formula: "cycle * season_index"
+    components:
+      cycle:
+        kind: stochastic
+        distribution: lognormal
+        temporal: yearly
+        params:
+          mu: 4.894
+          sigma: 0.370
+      season_index:
+        kind: stochastic
+        distribution: beta_pert
+        temporal: true
+        schedule:
+          0:  {low: 0.493, mode: 0.962, high: 1.253}  # January
+          1:  {low: 0.580, mode: 0.892, high: 1.187}  # February
+          2:  {low: 0.723, mode: 0.860, high: 1.115}  # March
+          3:  {low: 0.752, mode: 0.960, high: 1.065}  # April
+          4:  {low: 0.811, mode: 1.007, high: 1.034}  # May
+          5:  {low: 0.951, mode: 1.010, high: 1.123}  # June
+          6:  {low: 0.936, mode: 1.019, high: 1.203}  # July
+          7:  {low: 0.916, mode: 1.049, high: 1.324}  # August
+          8:  {low: 0.912, mode: 1.119, high: 1.323}  # September
+          9:  {low: 0.863, mode: 1.106, high: 1.277}  # October
+          10: {low: 0.799, mode: 0.957, high: 1.258}  # November
+          11: {low: 0.729, mode: 0.897, high: 1.231}  # December
+
+  occ_price:
+    kind: stochastic
+    composite: true
+    formula: "cycle * season_index"
+    components:
+      cycle:
+        kind: stochastic
+        distribution: lognormal
+        temporal: yearly
+        params:
+          mu: 4.202
+          sigma: 0.578
+      season_index:
+        kind: stochastic
+        distribution: beta_pert
+        temporal: true
+        schedule:
+          0:  {low: 0.532, mode: 0.596, high: 1.696}  # January
+          1:  {low: 0.483, mode: 0.637, high: 1.918}  # February
+          2:  {low: 0.641, mode: 0.767, high: 1.605}  # March
+          3:  {low: 0.756, mode: 0.980, high: 1.386}  # April
+          4:  {low: 0.760, mode: 1.201, high: 1.464}  # May
+          5:  {low: 0.846, mode: 1.269, high: 1.458}  # June
+          6:  {low: 0.886, mode: 1.183, high: 1.417}  # July
+          7:  {low: 0.874, mode: 1.058, high: 1.448}  # August
+          8:  {low: 0.804, mode: 1.042, high: 1.296}  # September
+          9:  {low: 0.449, mode: 1.039, high: 1.261}  # October
+          10: {low: 0.099, mode: 0.872, high: 1.341}  # November
+          11: {low: 0.215, mode: 0.838, high: 1.347}  # December
+
+  beverage_carton_price:
+    kind: deterministic
+    value: 2500  # NOK per tonne
+
+  mix_price:
+    kind: stochastic
+    composite: true
+    formula: "cycle * season_index"
+    components:
+      cycle:
+        kind: stochastic
+        distribution: beta_pert
+        temporal: yearly
+        params:
+          low: 20.0    # EUR/tonne
+          mode: 45.0   # EUR/tonne  
+          high: 120.0  # EUR/tonne
+      season_index:
+        kind: stochastic
+        distribution: beta_pert
+        temporal: true
+        schedule:
+          0:  {low: 0.413, mode: 0.823, high: 1.955}  # January
+          1:  {low: 0.404, mode: 0.828, high: 1.955}  # February
+          2:  {low: 0.424, mode: 0.877, high: 1.507}  # March
+          3:  {low: 0.471, mode: 1.027, high: 1.305}  # April
+          4:  {low: 0.567, mode: 1.283, high: 1.633}  # May
+          5:  {low: 0.796, mode: 1.303, high: 1.839}  # June
+          6:  {low: 0.907, mode: 1.149, high: 1.703}  # July
+          7:  {low: 0.918, mode: 1.108, high: 1.541}  # August
+          8:  {low: 0.789, mode: 1.107, high: 1.517}  # September
+          9:  {low: 0.464, mode: 1.050, high: 1.538}  # October
+          10: {low: 0.887, mode: 1.160, high: 2.481}  # November
+          11: {low: 0.855, mode: 0.988, high: 2.621}  # December
+
+  # =============================================================================
+  # CURRENCY AND MARKET CONDITIONS
+  # =============================================================================
+  eur_nok_exchange_rate:
+    kind: stochastic
+    distribution: students_t
+    params: {df: 5, loc: 11.5, scale: 0.6}  # NOK per EUR
+
+  # =============================================================================
+  # TAX AND DEPRECIATION
+  # =============================================================================
+  depreciation_rate:
+    kind: deterministic
+    value: 0.20  # Annual depreciation rate
+    
+  tax_rate:
+    kind: deterministic
+    value: 0.22  # Corporate tax rate
+
+  # =============================================================================
+  # OPERATIONAL CONSTRAINTS
+  # =============================================================================
+  sorting_capacity_tonnes_per_hour:
+    kind: stochastic
+    distribution: normal
+    params: {loc: 15.0, scale: 1.0}  # tonnes/hour when actively sorting
+      
+  working_days_per_year:
+    kind: stochastic
+    distribution: normal
+    params: {loc: 240, scale: 10}  # working days/year
+      
+  effective_sorting_efficiency:
+    kind: deterministic
+    value: 0.9
+
+  unforeseen_downtime_percentage:
+    kind: stochastic
+    distribution: triangular
+    params: {low: 0.02, mode: 0.05, high: 0.10}  # percentage
+
+  # =============================================================================
+  # TERMINAL VALUE PARAMETERS
+  # =============================================================================
+  asset_life_years:
+    kind: deterministic
+    value: 25  # Total asset life (years)
+      
+  terminal_growth_rate:
+    kind: deterministic
+    value: 0.00  # Annual growth rate for terminal period
+
+  # =============================================================================
+  # STORAGE PARAMETERS
+  # =============================================================================
+  storage_capacity_tonnes:
+    kind: deterministic
+    value: 0  # Storage capacity in tonnes (0 = disabled)
+    
+  storage_cost_per_tonne_per_month:
+    kind: deterministic
+    value: 0  # NOK per tonne per month (storage costs)
