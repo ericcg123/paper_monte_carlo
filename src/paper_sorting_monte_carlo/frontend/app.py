@@ -129,21 +129,30 @@ def load_scenario_to_params(scenario: Scenario):
     
     # Last leverandører
     suppliers = []
-    supplier_names = ["bir_ressurs", "oyvar", "bir_bedrift", "bir_voss_hardanger"]
+    supplier_names = ["bir_ressurs", "oyvar", "bir_bedrift", "bir_voss_hardanger", "ivar"]
     
     for supplier_name in supplier_names:
         volume_key = f"{supplier_name}_volume"
         price_key = f"{supplier_name}_price"
+        deduction_key = f"{supplier_name}_price_deduction"
         
         if volume_key in scenario.variables and price_key in scenario.variables:
             volume_var = scenario.variables[volume_key]
             price_var = scenario.variables[price_key]
             
+            # Check for supplier-specific deduction, fallback to global
+            deduction = 440.0  # Default fallback
+            if deduction_key in scenario.variables:
+                deduction = extract_param_value(scenario.variables[deduction_key])
+            elif "baling_cost_for_pricing" in scenario.variables:
+                deduction = extract_param_value(scenario.variables["baling_cost_for_pricing"])
+            
             suppliers.append({
                 "name": supplier_name.replace("_", " ").title(),
                 "volume": extract_param_value(volume_var),
                 "price_mechanism": "dynamic" if price_var.value == -1 else "fixed",
-                "price": price_var.value if price_var.value != -1 else 0
+                "price": price_var.value if price_var.value != -1 else 0,
+                "deduction": deduction
             })
     
     st.session_state.current_params = params
@@ -185,6 +194,7 @@ def apply_params_to_scenario(scenario: Scenario, params: dict):
             supplier_key = supplier["name"].lower().replace(" ", "_")
             volume_key = f"{supplier_key}_volume"
             price_key = f"{supplier_key}_price"
+            deduction_key = f"{supplier_key}_price_deduction"
             
             # Oppdater volum
             if volume_key in scenario.variables:
@@ -204,6 +214,15 @@ def apply_params_to_scenario(scenario: Scenario, params: dict):
                     var.value = -1  # Dynamisk prising
                 else:
                     var.value = supplier["price"]  # Fast pris
+            
+            # Oppdater prisdeduction for dynamisk prising
+            if supplier["price_mechanism"] == "dynamic" and deduction_key in scenario.variables:
+                var = scenario.variables[deduction_key]
+                if var.kind == "deterministic":
+                    var.value = supplier.get("deduction", 440.0)
+                elif var.kind == "stochastic":
+                    if "loc" in var.params:
+                        var.params["loc"] = supplier.get("deduction", 440.0)
 
 
 def params_changed() -> bool:
@@ -272,7 +291,7 @@ def render_configuration_tab():
             "Tilfeldig seed (valgfritt)",
             min_value=0,
             max_value=99999,
-            value=42,
+            value=4,
             help="Bruk samme seed for reproduserbare resultater"
         )
     
@@ -338,7 +357,7 @@ def render_financial_parameters():
             capex = st.number_input(
                 "Kapitalinvestering (NOK)",
                 min_value=0.0,
-                max_value=50_000_000.0,
+                max_value=100_000_000.0,
                 value=st.session_state.current_params.get("capex", 3_000_000.0),
                 step=100_000.0,
                 help="Total initial kapitalinvestering"
@@ -515,23 +534,12 @@ def render_labor_costs():
 def render_suppliers():
     """Render leverandør-konfigurasjon."""
     with st.expander("🚚 Leverandører", expanded=False):
-        st.write("**Balleringskostnad for prising**")
-        baling_cost = st.number_input(
-            "Balleringskostnad (NOK/tonn)",
-            min_value=0.0,
-            max_value=1000.0,
-            value=st.session_state.current_params.get("baling_cost_for_pricing", 440.0),
-            step=10.0,
-            help="Brukes kun i leverandørprisforhandlinger (ikke faktisk P&L-kostnad)"
-        )
-        st.session_state.current_params["baling_cost_for_pricing"] = baling_cost
-        
-        st.divider()
+        st.info("💡 **Prisfratrekk per leverandør**: Høyere fratrekk = lavere kostnad for deg (leverandør betaler mer for prosessering)")
         
         # Vis leverandører
         for i, supplier in enumerate(st.session_state.suppliers):
             st.write(f"**Leverandør {i+1}: {supplier['name']}**")
-            col1, col2, col3, col4 = st.columns([2, 2, 2, 1])
+            col1, col2, col3, col4, col5 = st.columns([2, 2, 2, 2, 1])
             
             with col1:
                 supplier['volume'] = st.number_input(
@@ -558,15 +566,34 @@ def render_suppliers():
                         "Pris (NOK/tonn)",
                         min_value=-1000.0,
                         max_value=2000.0,
-                        value=supplier['price'],
+                        value=float(supplier['price']),
                         step=10.0,
                         key=f"supplier_price_{i}"
                     )
                 else:
-                    st.info("Beregnes: mix_price × EUR/NOK - 350")
+                    # Show fratrekk field for dynamic pricing
+                    supplier['deduction'] = st.number_input(
+                        "Fratrekk (NOK/tonn)",
+                        min_value=0.0,
+                        max_value=1000.0,
+                        value=float(supplier.get('deduction', 440.0)),
+                        step=10.0,
+                        key=f"supplier_deduction_{i}",
+                        help="Høyere fratrekk = lavere pris du betaler"
+                    )
                     supplier['price'] = -1
             
             with col4:
+                if supplier['price_mechanism'] == "dynamic":
+                    # Show calculated price range info
+                    example_market = 45.0  # EUR/t
+                    example_exr = 11.5  # NOK/EUR
+                    example_price = (example_market * example_exr) - supplier.get('deduction', 440.0)
+                    st.caption(f"Eks: {example_market}EUR × {example_exr} - {supplier.get('deduction', 440.0):.0f} = {example_price:.0f} NOK/t")
+                else:
+                    st.caption("")  # Empty for alignment
+            
+            with col5:
                 if st.button("🗑️", key=f"remove_supplier_{i}"):
                     st.session_state.suppliers.pop(i)
                     st.rerun()
@@ -579,7 +606,8 @@ def render_suppliers():
                 "name": f"Ny Leverandør {len(st.session_state.suppliers) + 1}",
                 "volume": 1000.0,
                 "price_mechanism": "fixed",
-                "price": 200.0
+                "price": 200.0,
+                "deduction": 440.0
             })
             st.rerun()
 
