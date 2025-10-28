@@ -12,7 +12,7 @@ The main interactive analysis notebook for exploring simulation results. Contain
 - Detailed analysis of simulation results
 - Ad-hoc investigations
 
-### `report_plots_norwegian.ipynb`
+### `report_plots.ipynb`
 A focused notebook for generating publication-quality plots in Norwegian for reports and presentations.
 
 **Use for:**
@@ -22,20 +22,17 @@ A focused notebook for generating publication-quality plots in Norwegian for rep
 
 **Features:**
 - 🇳🇴 Norwegian labels and annotations
-- 📊 ~100 bins for smooth histograms
 - 📁 Automatic export to SVG format
 - 🎨 Consistent styling with project color palette
 
 **Generated Figures:**
-1. NNV (NPV) Distribution
-2. Free Cash Flow Over Time
-3. EBITDA Over Time
-4. Supplier Volume Distribution
-5. Total Volume Distribution
-6. Revenue and Operating Expenses Over Time
+1. Sesongmønstre i Temporale Variabler (Seasonal Patterns in Temporal Variables)
+   - Excludes energy cost to focus on price variables
+   - Shows monthly patterns for Deink, OCC, and Mix prices
+   - Includes peak and trough annotations
 
 **Output:**
-Figures are automatically saved to `~/Downloads/paper_sorting_figures/` in SVG format (outside the repository).
+Figures are automatically saved to `output/` subdirectory in SVG format.
 
 ## Setup
 
@@ -54,10 +51,10 @@ jupyter notebook interactive_plotly_analysis.ipynb
 ```
 
 ### For Report Figures:
-1. Open `report_plots_norwegian.ipynb`
-2. Configure the scenario in the configuration cell (optional: customize `OUTPUT_DIR` path)
+1. Open `report_plots.ipynb`
+2. Configure the scenario in the configuration cell (default: `new_facility_increased_volume.yaml`)
 3. Run all cells
-4. Find exported SVG files in your Downloads folder: `~/Downloads/paper_sorting_figures/`
+4. Find exported SVG files in `output/` subdirectory
 
 ### Changing Scenarios:
 Edit the `SCENARIO_NAME` variable in the configuration cell:
