@@ -96,7 +96,11 @@ Parametere er organisert i 8 seksjoner:
 1. **Finansielle Parametere**: Diskonteringsrente, CAPEX, volumvekst
 2. **Faste Driftskostnader**: Service, drivstoff, balletråd, forsikring, admin
 3. **Lønnskostnader**: Bemanning, lønninger, sosiale kostnader
-4. **Leverandører**: Volum, prismekanismer, balleringskostnad
+4. **Leverandører**: Volum, prismekanismer, prisfratrekk per leverandør
+   - **Dynamisk prising**: Beregnes som `(mix_price × EUR/NOK) - fratrekk`
+   - **Fast prising**: Angir direkte pris i NOK/tonn
+   - **Fratrekk-logikk**: Høyere fratrekk = lavere kostnad for deg (leverandør betaler mer for prosessering)
+   - **Eksempel**: 45 EUR/t × 11.5 NOK/EUR - 440 NOK fratrekk = 77.5 NOK/t du betaler
 5. **Prosessutbytter**: Deink, OCC, drikkekarton (mix beregnes automatisk)
 6. **Operasjonelle Begrensninger**: Kapasitet, arbeidsdager, effektivitet, nedetid
 7. **Terminalverdi**: Levetid, vekstrate

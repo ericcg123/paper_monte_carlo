@@ -158,7 +158,19 @@ def calculate_supplier_prices(params: dict) -> dict:
     """Calculate dynamic supplier prices based on market conditions.
     
     Dynamically calculates prices for suppliers with market-based pricing.
-    Always recalculates to ensure sensitivity to baling_cost_for_pricing changes.
+    Supports per-supplier price deductions for flexible negotiation terms.
+    Always recalculates to ensure sensitivity to pricing parameter changes.
+    
+    Pricing Formula:
+        supplier_price = (mix_price_eur × exchange_rate) - supplier_deduction
+    
+    Per-Supplier Deductions:
+        Each supplier can have a custom deduction via '{supplier}_price_deduction' parameter.
+        Falls back to global 'baling_cost_for_pricing' if not specified.
+        
+    Example:
+        - bir_ressurs_price_deduction: 440 NOK/t (high deduction = low cost to you)
+        - ivar_price_deduction: 200 NOK/t (low deduction = high cost to you)
     
     Args:
         params: Dictionary of simulation parameters
@@ -171,25 +183,30 @@ def calculate_supplier_prices(params: dict) -> dict:
     
     # Calculate dynamic prices for suppliers with market-based pricing
     if "mix_price" in params and "eur_nok_exchange_rate" in params:
-        # Dynamic price = mix_price * eur_nok_exchange_rate - baling_cost_for_pricing
-        # Note: baling_cost_for_pricing is a negotiation parameter, NOT an actual P&L cost
+        # Get base market price (EUR/tonne converted to NOK/tonne)
         mix_price_eur = params["mix_price"]
         exchange_rate = params["eur_nok_exchange_rate"]
-        baling_cost_for_pricing = params.get("baling_cost_for_pricing", 350)
+        market_price_nok = mix_price_eur * exchange_rate
         
-        dynamic_price = (mix_price_eur * exchange_rate) - baling_cost_for_pricing
+        # Global default deduction (fallback for suppliers without specific deduction)
+        default_deduction = params.get("baling_cost_for_pricing", 350)
         
-        # List of known suppliers with dynamic pricing
-        # Note: We check if the supplier exists in the scenario (volume > 0 or price defined)
-        dynamic_suppliers = ["bir_ressurs", "oyvar", "ivar"]
-        
-        for supplier in dynamic_suppliers:
-            volume_key = f"{supplier}_volume"
-            price_key = f"{supplier}_price"
-            
-            # Only update if supplier exists in this scenario
-            if volume_key in params or price_key in params:
-                updated_params[price_key] = dynamic_price
+        # Dynamically detect suppliers with dynamic pricing (any supplier with price = -1)
+        # This makes the system flexible - no hardcoded supplier list needed
+        for key in params.keys():
+            if key.endswith("_price") and params[key] == -1:
+                # Extract supplier name (e.g., "bir_ressurs_price" -> "bir_ressurs")
+                supplier_name = key.replace("_price", "")
+                volume_key = f"{supplier_name}_volume"
+                deduction_key = f"{supplier_name}_price_deduction"
+                
+                # Only update if supplier has volume defined in this scenario
+                if volume_key in params:
+                    # Use supplier-specific deduction, or fall back to global default
+                    supplier_deduction = params.get(deduction_key, default_deduction)
+                    
+                    # Calculate final supplier price
+                    updated_params[key] = market_price_nok - supplier_deduction
     
     return updated_params
 

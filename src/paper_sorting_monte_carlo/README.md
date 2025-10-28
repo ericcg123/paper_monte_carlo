@@ -45,7 +45,11 @@ This project models the financial performance of paper sorting facilities under 
   - **New Facility Example**: 5 suppliers (adds IVAR for increased volume)
 - **Volume Variability**: Typically 5% normal distribution per supplier
 - **Pricing Mechanisms**: 
-  - **Dynamic pricing**: Varies monthly with EUWID index (mix_price × exchange_rate - baling_cost)
+  - **Dynamic pricing**: Varies monthly with EUWID index (mix_price × exchange_rate - supplier_deduction)
+    - **Per-supplier deductions**: Each supplier can negotiate custom deduction rates
+    - Example: `bir_ressurs_price_deduction: 440` (high deduction = low cost to you)
+    - Example: `ivar_price_deduction: 200` (low deduction = high cost to you)
+    - Falls back to global `baling_cost_for_pricing` if not specified
   - **Fixed pricing**: Deterministic contract prices (e.g., 200 NOK/t)
   - **Note**: Negative prices possible (tipping fees during low market conditions)
 
@@ -89,11 +93,15 @@ All processing costs are included in fixed opex - they do NOT scale per tonne:
 - **Typical annual**: ~2,200,000 NOK (single shift)
 
 #### **Supplier Pricing Parameters**
-- **baling_cost_for_pricing**: 350 NOK/t
-  - Used ONLY in supplier price negotiations (e.g., Bir Ressurs, Øyvar)
-  - NOT an actual P&L cost - just how suppliers calculate dynamic pricing
-  - Formula: `supplier_price = mix_market_price - baling_cost_for_pricing`
+- **baling_cost_for_pricing**: 440 NOK/t (global default deduction)
+  - Used ONLY in supplier price negotiations - NOT an actual P&L cost
+  - Fallback value when supplier-specific deduction not defined
   - Actual processing costs are covered by fixed opex above
+- **Per-supplier price deductions**: Flexible negotiation terms per supplier
+  - Format: `{supplier}_price_deduction` (e.g., `bir_ressurs_price_deduction`)
+  - Formula: `supplier_price = (mix_price_eur × exchange_rate) - supplier_deduction`
+  - Enables different pricing terms for each supplier
+  - Example use case: IVAR charges more (lower deduction) than Bir Ressurs
 
 #### **Operational Constraints**
 - **Sorting capacity**: 8-15 tonnes/hour (when actively sorting)
@@ -262,8 +270,13 @@ pytest --cov=paper_sorting_sim
 
 ### **Adding New Suppliers**
 1. Add supplier volume and price variables to YAML scenario
-2. Update `calculate_total_upstream_volume()` and `calculate_weighted_upstream_price()` in `operational.py`
-3. Supplier analysis automatically appears in notebooks
+2. For dynamic pricing suppliers:
+   - Set price to `-1` in YAML (signals dynamic calculation)
+   - Add `{supplier}_price_deduction` parameter (optional, uses global fallback if omitted)
+3. For fixed pricing suppliers:
+   - Set price to desired NOK/tonne value
+4. Supplier automatically detected by Monte Carlo engine - no code changes needed
+5. Supplier analysis automatically appears in notebooks
 
 ### **Adding New Distributions**
 1. Add function in `sampling.py`

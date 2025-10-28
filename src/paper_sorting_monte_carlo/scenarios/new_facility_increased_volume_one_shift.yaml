@@ -169,16 +169,29 @@ variables:
   
   ivar_price:
     kind: deterministic
-    value: -1  # Calculated as mix_price * eur_nok_exchange_rate - 350
+    value: -1  # Calculated dynamically using ivar_price_deduction
 
   # =============================================================================
   # SUPPLIER PRICING PARAMETERS
   # =============================================================================
   baling_cost_for_pricing:
     kind: deterministic
-    value: 440  # NOK/tonne - Used ONLY in supplier price negotiations (not an actual P&L cost)
-    # Note: This is the processing deduction that suppliers apply to market prices
+    value: 440  # NOK/tonne - Global default deduction (fallback if supplier-specific not defined)
+    # Note: This is used ONLY in supplier price negotiations (not an actual P&L cost)
     # Actual processing costs are covered by fixed opex (energy, labor, wire, fuel, etc.)
+  
+  # Per-supplier price deductions (market_price_nok - deduction = supplier_price)
+  bir_ressurs_price_deduction:
+    kind: deterministic
+    value: 440  # NOK/tonne - Standard deduction for Bir Ressurs
+  
+  oyvar_price_deduction:
+    kind: deterministic
+    value: 440  # NOK/tonne - Standard deduction for Øyvar
+  
+  ivar_price_deduction:
+    kind: deterministic
+    value: 200  # NOK/tonne - Lower deduction = IVAR charges more for material
 
   # =============================================================================
   # PROCESSING YIELDS
